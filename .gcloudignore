@@ -1,0 +1,13 @@
+# Files never uploaded to Google Cloud Build. Secrets live in Secret Manager.
+.env*
+!.env.example
+.data/
+.next/
+node_modules/
+.claude/
+.git/
+tests/
+docs/*.pdf
+*.log
+# downloaded OAuth credentials
+client_secret*.json

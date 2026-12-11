@@ -1,0 +1,181 @@
+@import "tailwindcss";
+
+/*
+  Desk - a private investment research and portfolio desk.
+  Newsreader headings, graphite and green, with Inter for body text and tables.
+  Dark throughout; printed pages switch to black on white. Four kinds of content are visually
+  distinct everywhere:
+    reported  - figures from filings or the price provider: ink, with a source link
+    calc      - figures our code calculated: slate-green, tabular
+    input     - our assumptions and words: salmon-tinted field
+    ai        - AI drafts: violet, dashed, until a person accepts or rewrites them
+*/
+
+:root {
+  /* One theme, graphite, whatever the device setting. Print uses the light values below. */
+  color-scheme: dark;
+  --paper: #111315;
+  --card: #171a1d;
+  --ink: #e8e6e1;
+  --ink-2: #c4c1ba;
+  --muted: #8e8b84;
+  --rule: #23272b;
+  --rule-strong: #343a40;
+  --accent: #5fb39a;
+  --accent-soft: #1c3a31;
+  --input-bg: #1a1e21;
+  --input-rule: #2f4a42;
+  --calc: #8fc4b5;
+  --ai: #c3b2f0;
+  --ai-bg: #1d1a33;
+  --ai-rule: #5b4b8a;
+  --link: #9db8d6;
+  --good: #8fcf9f;
+  --bad: #f0a092;
+  --caution: #e5c170;
+  --caution-bg: #2a2416;
+  --material-bg: #33201d;
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-input-bg: var(--input-bg);
+  --color-input-rule: var(--input-rule);
+  --color-calc: var(--calc);
+  --color-ai: var(--ai);
+  --color-ai-bg: var(--ai-bg);
+  --color-ai-rule: var(--ai-rule);
+  --color-link: var(--link);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-caution: var(--caution);
+  --color-caution-bg: var(--caution-bg);
+  --color-material-bg: var(--material-bg);
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-serif), Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+html { background: var(--paper); }
+
+/* The header is a shade darker than the page. */
+.brand-bar {
+  --ink: #e8e6e1;
+  --ink-2: #c4c1ba;
+  --muted: #8e8b84;
+  --rule: #23272b;
+  --card: #1d2125;
+  --accent: #5fb39a;
+  --caution-bg: #2a2416;
+  --caution: #e5c170;
+  background: #0b0d0f;
+  color: var(--ink);
+}
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+}
+::selection { background: var(--accent-soft); color: var(--ink); }
+
+.num { font-variant-numeric: lining-nums tabular-nums; }
+.calc { color: var(--calc); font-variant-numeric: lining-nums tabular-nums; }
+.field-input {
+  background: var(--input-bg);
+  border: 1px solid var(--input-rule);
+  border-radius: 4px;
+}
+.field-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.ai-block {
+  background: var(--ai-bg);
+  border: 1px dashed var(--ai-rule);
+  border-radius: 4px;
+}
+a.src { color: var(--link); text-decoration: none; }
+a.src:hover { text-decoration: underline; }
+
+@media print {
+  :root {
+    color-scheme: light;
+    --paper: #ffffff; --card: #ffffff; --ink: #000; --ink-2: #222; --muted: #555; --rule: #ccc; --rule-strong: #999;
+    --accent: #2f7a6b; --accent-soft: #d6ebe4; --input-rule: #ccc; --ai-rule: #bbb;
+    --calc: #1f4a40; --ai: #4b2f8a; --ai-bg: #fff; --input-bg: #fff; --link: #1d3d5c; --caution-bg: #fff; --material-bg: #fff;
+    --good: #2f6b3f; --bad: #9b3325; --caution: #8a5a00;
+  }
+  .no-print { display: none !important; }
+  body { font-size: 9.5pt; }
+  @page { size: A4; margin: 14mm 14mm 16mm; }
+  a { color: inherit !important; text-decoration: none !important; }
+  .print-break { break-before: page; }
+  .avoid-break { break-inside: avoid; }
+}
+
+/* Serif faces often default to old-style figures; amounts in headings need even, aligned digits. */
+.font-serif { font-variant-numeric: lining-nums tabular-nums; }
+
+/* Two-handled range slider (statements chart): two range inputs over one track. */
+.dual-range input[type='range'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  pointer-events: none;
+}
+.dual-range input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  pointer-events: auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--paper);
+  border: 2px solid var(--link);
+  cursor: grab;
+}
+.dual-range input[type='range']::-moz-range-thumb {
+  pointer-events: auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--paper);
+  border: 2px solid var(--link);
+  cursor: grab;
+}
+.dual-range input[type='range']::-moz-range-track {
+  background: none;
+}
+.dual-range input[type='range']:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+/* Allocation donut */
+.donut-seg { transition: transform 260ms cubic-bezier(.2,.8,.2,1), filter 260ms ease, fill-opacity 200ms ease; }
+.donut-sweep { stroke-dashoffset: 100; animation: donut-sweep 1100ms cubic-bezier(.65,0,.35,1) 80ms forwards; }
+@keyframes donut-sweep { to { stroke-dashoffset: 0; } }
+.donut-spin { animation: donut-spin 240s linear infinite; }
+@keyframes donut-spin { to { transform: rotate(360deg); } }
+.donut-halo { animation: donut-fade 220ms ease-out; }
+.donut-readout { animation: donut-fade 220ms ease-out; }
+@keyframes donut-fade { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+.donut-seg:focus-visible { outline: none; filter: drop-shadow(0 0 6px var(--accent)); }
+@media (prefers-reduced-motion: reduce) {
+  .donut-seg, .donut-halo, .donut-readout { transition: none; animation: none; }
+  .donut-sweep { animation: none; stroke-dashoffset: 0; }
+  .donut-spin { animation: none; }
+}

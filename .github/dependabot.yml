@@ -1,0 +1,8 @@
+# Weekly check for security updates to the packages the site depends on.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

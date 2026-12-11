@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Desk Watchlist",
+  "version": "1.0",
+  "description": "Add the company you're reading about to a Desk watchlist.",
+  "action": {
+    "default_title": "Add to watchlist",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+  },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["activeTab", "scripting", "contextMenus"],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Ctrl+Shift+Y", "mac": "Command+Shift+Y" },
+      "description": "Add to watchlist"
+    }
+  }
+}
