@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#111315"/><path d="M34 27h15c15 0 25 9.5 25 23s-10 23-25 23H34z" fill="none" stroke="#5fb39a" stroke-width="8" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="18" fill="#0d1520"/>
+  <circle cx="50" cy="50" r="40" fill="none" stroke="#b39a62" stroke-width="3"/>
+  <text x="50" y="65.5" text-anchor="middle" fill="#e9e2d0" font-family="Georgia, 'Times New Roman', serif" font-size="44">D</text>
+</svg>

@@ -1,9 +1,10 @@
-/** The Desk mark: a D in a rounded square. */
+/** The Desk monogram: D in a double ring, in the same style as the favicon. */
 export function Mark({ className = 'w-7 h-7' }: { className?: string }) {
   return (
     <svg viewBox="0 0 100 100" className={className} aria-hidden>
-      <rect x="4" y="4" width="92" height="92" rx="22" fill="none" stroke="currentColor" strokeWidth="5" />
-      <path d="M34 27h15c15 0 25 9.5 25 23s-10 23-25 23H34z" fill="none" stroke="currentColor" strokeWidth="7" strokeLinejoin="round" />
+      <circle cx="50" cy="50" r="47" fill="none" stroke="#b39a62" strokeWidth="2.5" />
+      <circle cx="50" cy="50" r="41" fill="none" stroke="#b39a62" strokeWidth="1.2" />
+      <text x="50" y="67" textAnchor="middle" fill="#e9e2d0" fontFamily="Georgia, 'Times New Roman', serif" fontSize="50">D</text>
     </svg>
   );
 }
