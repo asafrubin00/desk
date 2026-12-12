@@ -13,8 +13,13 @@ export const LINKS = [
   { href: '/alerts', label: 'Alerts', match: (p: string) => p.startsWith('/alerts') },
 ];
 
-export function NavLinks() {
+/** The demo opens on the portfolio, so it comes first and News lives at /news. */
+const DEMO_LINKS = [LINKS[1], { href: '/news', label: 'News', match: (p: string) => p === '/news' }, ...LINKS.slice(2)];
+const linksFor = (demo?: boolean) => (demo ? DEMO_LINKS : LINKS);
+
+export function NavLinks({ demo }: { demo?: boolean }) {
   const path = usePathname();
+  const LINKS = linksFor(demo);
   return (
     <nav className="hidden lg:flex items-center gap-1 text-sm min-w-0">
       {LINKS.map((l) => (
@@ -32,8 +37,9 @@ export function NavLinks() {
 }
 
 /** Phones and small tablets: one Menu button with every section, Security and sign-out. */
-export function MobileMenu({ email, account }: { email: string; account: ReactNode }) {
+export function MobileMenu({ email, account, demo }: { email: string; account: ReactNode; demo?: boolean }) {
   const path = usePathname();
+  const LINKS = linksFor(demo);
   const [open, setOpen] = useState(false);
   const [lastPath, setLastPath] = useState(path);
   // Close after navigating.

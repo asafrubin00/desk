@@ -27,19 +27,19 @@ export default async function DeskLayout({ children }: LayoutProps<'/'>) {
     <>
       <header className="brand-bar no-print border-b border-rule sticky top-0 z-30">
         <div className="px-4 sm:px-6 xl:px-10 h-14 flex items-center gap-2 sm:gap-5">
-          <Link href="/" className="flex items-center gap-2.5 text-accent">
+          <Link href={demo ? '/portfolio' : '/'} className="flex items-center gap-2.5 text-accent">
             <Mark className="w-8 h-8" />
             <span className="hidden sm:inline font-serif text-[22px] font-medium tracking-[0.01em] text-ink whitespace-nowrap">Desk</span>
           </Link>
           <BackForward />
-          <NavLinks />
+          <NavLinks demo={demo} />
           <div className="hidden lg:flex ml-auto items-center gap-3 text-xs text-muted shrink-0">
             {!demo && <a href="/widget" className="hover:text-ink">Phone widget</a>}
             {!demo && <a href="/security" className="hover:text-ink">Security</a>}
             {!demo && <span>{user.email}</span>}
             {account}
           </div>
-          <MobileMenu email={user.email} account={account} />
+          <MobileMenu email={user.email} account={account} demo={demo} />
         </div>
       </header>
       {demo && (
