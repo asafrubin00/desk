@@ -3,7 +3,7 @@
 A private investment research and portfolio desk: one person's place to follow companies,
 assess them properly before buying, and keep score of a real trading account.
 
-**[Try the demo →](https://DEMO-URL)** It runs on a made-up portfolio with real prices; anything
+**[Try the demo →](https://desk-demo-921891284579.europe-west1.run.app)** It runs on a made-up portfolio with real prices; anything
 you change is yours alone and disappears after a day.
 
 ## What's in it
