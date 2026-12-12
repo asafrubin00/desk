@@ -12,10 +12,10 @@ import type { FitContext } from '../assessment';
 import { benchmarkPath, summarise, timeWeighted, valueSeries, type BookSummary, type PriceSeries } from '../calc/book';
 import type { Series } from '../calc/backtest';
 import { COUNTRY_INFO, countryOf } from '../ticker';
-import { audit, cachePrefetch, q } from './db';
+import { audit, cacheGet, cachePrefetch, cacheSet, q } from './db';
 import { ensureDemoSeed } from './demo';
 import { perUsdHistory } from './history';
-import { getAnalysts, getMany, getSp500, historyFrom, isOutOfDate, staleLines, type AnalystView } from './market';
+import { getAnalysts, getListingQuote, getMany, getSp500, historyFrom, isOutOfDate, staleLines, type AnalystView } from './market';
 import type { User } from './session';
 import { ACCOUNT, getInstruments, getSnapshot, getSyncState, type AccountSnapshot, type SyncState } from './t212';
 
@@ -166,6 +166,20 @@ function convert(s: PriceSeries, rate: Series): PriceSeries {
   };
 }
 
+/** The currency a home-listed ticker's price feed quotes in, cached for a week. One symbol can have
+ *  lines in several currencies (WDEF-GB: the feed has the EUR line, Trading 212 holds the USD one). */
+async function feedCurrency(ticker: string): Promise<string | null> {
+  const key = `book:feedccy:${ticker}`;
+  const hit = await cacheGet<string | null>(key, 7 * 864e5).catch(() => null);
+  if (hit) return hit.value;
+  const ccy = await getListingQuote(ticker).then((l) => l.currency).catch(() => undefined);
+  if (ccy === undefined) return null;
+  await cacheSet(key, ccy).catch(() => {});
+  return ccy;
+}
+
+const family = (c: string) => (c === 'GBX' || c === 'GBp' ? 'GBP' : c === 'ZAC' ? 'ZAR' : c);
+
 /** Puts a series on the same quote unit as the broker (some sources quote London in pounds, others in pence). */
 function sameUnit(s: PriceSeries, brokerPrice: number | null): PriceSeries {
   if (!brokerPrice || !s.last) return s;
@@ -289,7 +303,15 @@ export async function bookPrices(entries: LedgerEntry[], meta: Record<string, Ho
   const problems: string[] = [];
   for (const t of tickers) {
     const pos = snap?.positions.find((p) => p.ticker === t);
-    let s = sameUnit(raw[t], pos?.price ?? null);
+    let s = raw[t];
+    // Feed quotes another currency line than the broker holds: restate it in the broker's currency.
+    const heldCcy = meta[t].currency ?? 'USD';
+    const feedCcy = countryOf(t) && s.points.length ? await feedCurrency(t) : null;
+    if (feedCcy && family(feedCcy) !== family(heldCcy)) {
+      const r = await rateSeries(feedCcy, family(heldCcy));
+      if (r) s = convert(s, r);
+    }
+    s = sameUnit(s, pos?.price ?? null);
     const trades = tradePrices(entries, t, currency);
     // No price feed for it: fall back to the broker's latest price, so today's value is still right.
     if (!s.points.length && pos?.price) {
