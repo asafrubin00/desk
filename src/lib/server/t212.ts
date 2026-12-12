@@ -13,6 +13,7 @@ import 'server-only';
 import { BOOK, type EntryKind, type LedgerEntry } from '../books/types';
 import { canonTicker } from '../ticker';
 import { cacheGet, cacheSet, q } from './db';
+import { getQuote } from './price';
 
 export const ACCOUNT = 'T212';
 
@@ -47,8 +48,11 @@ async function get<T>(path: string, tries = 3): Promise<T> {
       await sleep(Math.min(Math.max(wait, 5000), 65_000));
       continue;
     }
-    if (res.status === 401 || res.status === 403)
-      throw new T212Error('Trading 212 refused the API key. Check the key and secret, and that the key has read permission for account data, history and portfolio.', res.status);
+    if (res.status === 401) throw new T212Error('Trading 212 refused the API key. Check the key and secret in Secret Manager.', res.status);
+    if (res.status === 403) {
+      const need = path.includes('/history/orders') ? 'History - Orders' : path.includes('/history/dividends') ? 'History - Dividends' : path.includes('/history/transactions') ? 'History - Transactions' : path.includes('/positions') ? 'Portfolio' : 'Account data';
+      throw new T212Error(`The Trading 212 key doesn’t have the “${need}” permission. Make a new read-only key with it switched on.`, res.status);
+    }
     throw new T212Error(`Trading 212 answered ${res.status} for ${path.split('?')[0]}.`, res.status);
   }
 }
@@ -324,6 +328,7 @@ async function doSync(): Promise<SyncState> {
         [crypto.randomUUID(), BOOK, l.date, l.account, l.kind, l.ticker ?? null, l.qty ?? null, l.price ?? null, l.currency ?? null, l.amount, l.note ?? null, l.extId],
       );
     await saveInstruments(instruments);
+    const splits = await addMissingSplits(positions.filter((p) => p.instrument?.ticker).map((p) => ({ ticker: deskTicker(p.instrument!.ticker!), qty: Number(p.quantity ?? 0) })));
 
     const cash = summary.cash ? (summary.cash.availableToTrade ?? 0) + (summary.cash.reservedForOrders ?? 0) + (summary.cash.inPies ?? 0) : null;
     const snap: AccountSnapshot = {
@@ -347,7 +352,7 @@ async function doSync(): Promise<SyncState> {
     };
     await cacheSet(SNAPSHOT_KEY, snap);
     await q(`DELETE FROM cache WHERE key LIKE $1`, [`book:${BOOK}:dash:%`]).catch(() => {});
-    const state: SyncState = { lastAt: at, lastOk: at, error: null, added: lines.length };
+    const state: SyncState = { lastAt: at, lastOk: at, error: null, added: lines.length + splits };
     await setSyncState(state);
     return state;
   } catch (e) {
@@ -355,6 +360,45 @@ async function doSync(): Promise<SyncState> {
     await setSyncState(state).catch(() => {});
     return state;
   }
+}
+
+/**
+ * Stock splits. Trading 212's history doesn't list them, so a holding bought before a split
+ * (NVIDIA's ten-for-one in June 2024, say) shows too few shares. Where the record's share count
+ * disagrees with Trading 212's, look up the company's splits and add any after its first trade.
+ * Returns how many were added.
+ */
+export async function addMissingSplits(positions: { ticker: string; qty: number }[]): Promise<number> {
+  const rows = await q<{ ticker: string; date: string | Date; kind: string; qty: number | null; ext_id: string | null }>(
+    `SELECT ticker, date, kind, qty, ext_id FROM ledger WHERE book = $1 AND deleted_at IS NULL AND ticker IS NOT NULL AND kind IN ('buy','sell','split') ORDER BY date`,
+    [BOOK],
+  );
+  const iso = (d: string | Date) => (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10);
+  const byTicker = new Map<string, typeof rows>();
+  for (const r of rows) byTicker.set(r.ticker, [...(byTicker.get(r.ticker) ?? []), r]);
+  const want = new Map(positions.map((p) => [p.ticker, p.qty]));
+  let added = 0;
+  for (const [ticker, list] of byTicker) {
+    const qtyNow = list.reduce((acc, r) => {
+      if (r.kind === 'split') return acc;
+      const later = list.filter((x) => x.kind === 'split' && iso(x.date) > iso(r.date)).reduce((f, x) => f * Number(x.qty ?? 1), 1);
+      return acc + (r.kind === 'sell' ? -1 : 1) * Number(r.qty ?? 0) * later;
+    }, 0);
+    if (Math.abs(qtyNow - (want.get(ticker) ?? 0)) < 1e-6 || ticker.includes('-')) continue;
+    const first = iso(list[0].date);
+    const quote = await getQuote(ticker).catch(() => null);
+    for (const sp of quote?.splits ?? []) {
+      const ext = `t212:split:${ticker}:${sp.date}`;
+      if (sp.date <= first || list.some((x) => x.ext_id === ext)) continue;
+      await q(
+        `INSERT INTO ledger (id, book, date, account, kind, ticker, qty, price, currency, amount, note, created_by, ext_id)
+         VALUES ($1,$2,$3,$4,'split',$5,$6,NULL,NULL,0,$7,'sync: stock splits',$8)`,
+        [crypto.randomUUID(), BOOK, sp.date, ACCOUNT, ticker, sp.ratio, `${sp.ratio >= 1 ? `${sp.ratio}-for-1` : `1-for-${Math.round(1 / sp.ratio)}`} split (from Yahoo Finance; Trading 212's history doesn't list splits)`, ext],
+      );
+      added++;
+    }
+  }
+  return added;
 }
 
 /** Syncs when the last good sync is older than `maxAgeMs`. Doesn't wait: the page shows what it has. */

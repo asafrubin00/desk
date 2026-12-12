@@ -59,3 +59,19 @@ describe('sizing against the live portfolio', () => {
     expect(f.notes.join(' ')).toMatch(/below the 2\.0% floor/);
   });
 });
+
+describe('stock splits', () => {
+  it('restates shares bought before a split, as the record does once the split line is added', async () => {
+    const { holdingsOn } = await import('@/lib/calc/book');
+    const e = [
+      { id: '1', date: '2023-08-30', account: 'T212', kind: 'buy' as const, ticker: 'NVDA', qty: 0.2551953, amount: -100 },
+      { id: '2', date: '2024-06-10', account: 'T212', kind: 'split' as const, ticker: 'NVDA', qty: 10, amount: 0 },
+      { id: '3', date: '2024-11-08', account: 'T212', kind: 'buy' as const, ticker: 'NVDA', qty: 0.8725534, amount: -100 },
+      { id: '4', date: '2025-11-18', account: 'T212', kind: 'sell' as const, ticker: 'NVDA', qty: 0.71233733, amount: 100 },
+      { id: '5', date: '2026-02-25', account: 'T212', kind: 'sell' as const, ticker: 'NVDA', qty: 2.71216907, amount: 389 },
+      { id: '6', date: '2026-06-09', account: 'T212', kind: 'buy' as const, ticker: 'NVDA', qty: 1.27180423, amount: -200 },
+      { id: '7', date: '2026-09-02', account: 'T212', kind: 'sell' as const, ticker: 'NVDA', qty: 0.45652892, amount: 76 },
+    ];
+    expect(holdingsOn(e, '2026-12-12').get('NVDA')).toBeCloseTo(0.81527531, 6); // what Trading 212 shows
+  });
+});
