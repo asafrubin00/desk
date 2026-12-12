@@ -66,8 +66,12 @@ export interface BookSummary {
 
 const EPS = 1e-9;
 
+// Within a day: money in and buys before sells. A broker account can't sell shares it doesn't
+// hold, so a buy and a sale of the same shares on one day must have happened in that order.
+const DAY_ORDER: Partial<Record<LedgerEntry['kind'], number>> = { deposit: 0, split: 1, buy: 2, sell: 4, withdrawal: 5 };
+
 function sortEntries(entries: LedgerEntry[]) {
-  return [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (DAY_ORDER[a.kind] ?? 3) - (DAY_ORDER[b.kind] ?? 3)));
 }
 
 /** Multiplier to restate a share count on `date` to today's basis, from later splits. */

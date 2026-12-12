@@ -85,16 +85,36 @@ interface ApiPosition {
 
 // Trading 212 writes a US share as AAPL_US_EQ and a home-market listing with a lower-case
 // exchange letter: VUSAl_EQ (London), SAPd_EQ (Xetra). The Desk writes those VUSA-GB and SAP-DE.
-const EXCHANGE: Record<string, string> = { l: 'GB', d: 'DE', p: 'FR', a: 'NL', e: 'ES', m: 'IT' };
+// Trading 212 keeps a company's original code when it changes symbol (Hims & Hers is still
+// OAC_US_EQ, Nebius YNDX_US_EQ, Meta FB_US_EQ), so the current symbol comes from its
+// instrument list ("shortName") when we have it. ("s" is a second London line, in dollars.)
+const EXCHANGE: Record<string, string> = { l: 'GB', s: 'GB', d: 'DE', p: 'FR', a: 'NL', e: 'ES', m: 'IT' };
 
-export function deskTicker(t212: string): string {
+export function deskTicker(t212: string, shortName?: string | null): string {
+  const sym = (fallback: string) => (shortName ? shortName : fallback);
   const us = t212.match(/^(.+)_US_EQ$/);
-  if (us) return canonTicker(us[1].replace(/_/g, '.'));
+  if (us) return canonTicker(sym(us[1].replace(/_/g, '.')));
   const ca = t212.match(/^(.+)_CA_EQ$/);
-  if (ca) return `${ca[1].toUpperCase()}-CA`;
+  if (ca) return `${sym(ca[1]).toUpperCase()}-CA`;
   const home = t212.match(/^([A-Z0-9.]+)([a-z])_EQ$/);
-  if (home && EXCHANGE[home[2]]) return `${home[1].replace(/\.$/, '')}-${EXCHANGE[home[2]]}`;
-  return t212.replace(/_EQ$/, '').toUpperCase();
+  if (home && EXCHANGE[home[2]]) return `${sym(home[1].replace(/\.$/, ''))}-${EXCHANGE[home[2]]}`;
+  return sym(t212.replace(/_EQ$/, '')).toUpperCase();
+}
+
+/** Trading 212's instrument list, reduced to code -> [current symbol, type]. Fetched at most weekly (it's rate-limited and large). */
+async function instrumentList(): Promise<Record<string, [string, string]>> {
+  const KEY = 'book:t212:instruments-list';
+  const hit = await cacheGet<Record<string, [string, string]>>(KEY, 7 * 86_400_000).catch(() => null);
+  if (hit?.value) return hit.value;
+  try {
+    const list = await get<{ ticker?: string; shortName?: string; type?: string }[]>('/api/v0/equity/metadata/instruments');
+    const map: Record<string, [string, string]> = {};
+    for (const i of list) if (i.ticker && i.shortName) map[i.ticker] = [i.shortName, i.type ?? ''];
+    await cacheSet(KEY, map);
+    return map;
+  } catch {
+    return hit?.value ?? {};
+  }
 }
 
 export interface InstrumentInfo {
@@ -103,6 +123,8 @@ export interface InstrumentInfo {
   name: string;
   currency: string;
   isin: string | null;
+  /** STOCK, ETF... from Trading 212. */
+  type?: string;
 }
 
 // ---------------- turning history into money-record lines ----------------
@@ -118,7 +140,7 @@ export type SyncLine = Omit<LedgerEntry, 'id'> & { extId: string };
  * The price is stored in the account's currency too (cash paid less trading costs, per share),
  * so the record shows the costs; the instrument-currency price goes in the note.
  */
-export function orderLine(o: HistoricalOrder, accountCurrency: string): SyncLine | null {
+export function orderLine(o: HistoricalOrder, accountCurrency: string, toDesk: (t212: string) => string = deskTicker): SyncLine | null {
   const f = o.fill;
   if (!f || !o.order || !f.quantity || !f.filledAt) return null;
   const t212 = o.order.ticker ?? o.order.instrument?.ticker;
@@ -135,7 +157,7 @@ export function orderLine(o: HistoricalOrder, accountCurrency: string): SyncLine
     date: day(f.filledAt),
     account: ACCOUNT,
     kind,
-    ticker: deskTicker(t212),
+    ticker: toDesk(t212),
     qty,
     price: qty > 0 && net > 0 ? Math.round(((buy ? net - costs : net + costs) / qty) * 1e4) / 1e4 : null,
     currency: accountCurrency,
@@ -144,14 +166,14 @@ export function orderLine(o: HistoricalOrder, accountCurrency: string): SyncLine
   };
 }
 
-export function dividendLine(d: DividendItem): SyncLine | null {
+export function dividendLine(d: DividendItem, toDesk: (t212: string) => string = deskTicker): SyncLine | null {
   if (!d.reference || !d.paidOn || !d.ticker) return null;
   return {
     extId: `t212:div:${d.reference}`,
     date: day(d.paidOn),
     account: ACCOUNT,
     kind: 'dividend',
-    ticker: deskTicker(d.ticker),
+    ticker: toDesk(d.ticker),
     qty: d.quantity ?? null,
     price: null,
     currency: d.currency ?? null,
@@ -289,14 +311,17 @@ async function doSync(): Promise<SyncState> {
     const currency = summary.currency ?? 'GBP';
     await sleep(1100);
     const positions = await get<ApiPosition[]>('/api/v0/equity/positions');
+    const list = await instrumentList();
+    const toDesk = (t: string) => deskTicker(t, list[t]?.[0]);
+    await renameTickers(list);
 
     const known = await knownRefs();
     const instruments = await getInstruments();
     const note = (i: Instrument | undefined, t212: string | undefined) => {
       if (!t212) return;
-      const ticker = deskTicker(t212);
+      const ticker = toDesk(t212);
       instruments[ticker] = {
-        t212, ticker,
+        t212, ticker, type: list[t212]?.[1] || instruments[ticker]?.type,
         name: i?.name ?? instruments[ticker]?.name ?? ticker,
         currency: i?.currency ?? instruments[ticker]?.currency ?? currency,
         isin: i?.isin ?? instruments[ticker]?.isin ?? null,
@@ -311,12 +336,12 @@ async function doSync(): Promise<SyncState> {
     await pages<HistoricalOrder>('/api/v0/equity/history/orders?limit=50', (o) => known.has(`t212:fill:${o.fill?.id ?? o.order?.id}`) || !o.fill, (o) => {
       if (o.order?.status && o.order.status !== 'FILLED' && o.order.status !== 'PARTIALLY_FILLED') return;
       note(o.order?.instrument, o.order?.ticker);
-      take(orderLine(o, currency));
+      take(orderLine(o, currency, toDesk));
     });
     await sleep(3100);
     await pages<DividendItem>('/api/v0/equity/history/dividends?limit=50', (d) => known.has(`t212:div:${d.reference}`), (d) => {
       note(d.instrument, d.ticker);
-      take(dividendLine(d));
+      take(dividendLine(d, toDesk));
     });
     await sleep(3100);
     await pages<TransactionItem>('/api/v0/equity/history/transactions?limit=50', (t) => known.has(`t212:tx:${t.reference}`), (t) => take(transactionLine(t)));
@@ -328,7 +353,7 @@ async function doSync(): Promise<SyncState> {
         [crypto.randomUUID(), BOOK, l.date, l.account, l.kind, l.ticker ?? null, l.qty ?? null, l.price ?? null, l.currency ?? null, l.amount, l.note ?? null, l.extId],
       );
     await saveInstruments(instruments);
-    const splits = await addMissingSplits(positions.filter((p) => p.instrument?.ticker).map((p) => ({ ticker: deskTicker(p.instrument!.ticker!), qty: Number(p.quantity ?? 0) })));
+    const splits = await addMissingSplits(positions.filter((p) => p.instrument?.ticker).map((p) => ({ ticker: toDesk(p.instrument!.ticker!), qty: Number(p.quantity ?? 0) })));
 
     const cash = summary.cash ? (summary.cash.availableToTrade ?? 0) + (summary.cash.reservedForOrders ?? 0) + (summary.cash.inPies ?? 0) : null;
     const snap: AccountSnapshot = {
@@ -339,7 +364,7 @@ async function doSync(): Promise<SyncState> {
       positions: positions
         .filter((p) => p.instrument?.ticker)
         .map((p) => ({
-          ticker: deskTicker(p.instrument!.ticker!),
+          ticker: toDesk(p.instrument!.ticker!),
           t212: p.instrument!.ticker!,
           name: p.instrument?.name ?? p.instrument!.ticker!,
           qty: Number(p.quantity ?? 0),
@@ -360,6 +385,31 @@ async function doSync(): Promise<SyncState> {
     await setSyncState(state).catch(() => {});
     return state;
   }
+}
+
+/**
+ * Moves the record to a company's current symbol once Trading 212's list shows it has changed
+ * (lines synced before we knew used the old code: OAC rather than HIMS).
+ */
+async function renameTickers(list: Record<string, [string, string]>) {
+  const instruments = await getInstruments();
+  const notes = (await q<{ value: Record<string, unknown> }>('SELECT value FROM settings WHERE key = $1', ['book:notes']))[0]?.value ?? null;
+  let changed = false;
+  for (const [old, info] of Object.entries(instruments)) {
+    const now = deskTicker(info.t212, list[info.t212]?.[0]);
+    if (now === old) continue;
+    await q(`UPDATE ledger SET ticker = $1 WHERE book = $2 AND ticker = $3`, [now, BOOK, old]);
+    instruments[now] = { ...info, ticker: now };
+    delete instruments[old];
+    if (notes && notes[old] && !notes[now]) {
+      notes[now] = notes[old];
+      delete notes[old];
+    }
+    changed = true;
+  }
+  if (!changed) return;
+  await saveInstruments(instruments);
+  if (notes) await q(`UPDATE settings SET value = $1 WHERE key = 'book:notes'`, [JSON.stringify(notes)]);
 }
 
 /**

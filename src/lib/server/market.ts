@@ -290,12 +290,17 @@ export async function getMany(insts: Instrument[], from: string): Promise<Record
  * SPY's history comes back dividend-adjusted, which reads about 0.2 points a year higher than the index.
  */
 export function getSp500(from: string, through?: string) {
+  // Some sources only give a year of history; the comparison needs it from `from`.
+  const week = new Date(Date.parse(`${from}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+  const covers = (x: PriceSeries) => x.points.length > 0 && x.points[0].date <= week;
   return getSeries({ ticker: '^GSPC', yahoo: '^GSPC', nasdaq: null, cnbc: '.SPX' }, from).then(async (s) => {
     const last = s.points.at(-1)?.date;
-    if (s.points.length && (!isOutOfDate(s) || (through && last && last >= through))) return s;
+    if (covers(s) && (!isOutOfDate(s) || (through && last && last >= through))) return s;
     // The SPY fund tracks the index within a few basis points and is also on Nasdaq.
     const spy = await getSeries({ ticker: 'SPY', yahoo: 'SPY', nasdaq: 'etf' }, from);
-    return spy.points.length && !isOutOfDate(spy) ? spy : s.points.length ? s : spy;
+    if (covers(spy) && !isOutOfDate(spy)) return spy;
+    if (s.points.length && !isOutOfDate(s)) return s;
+    return spy.points.length ? spy : s;
   });
 }
 

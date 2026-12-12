@@ -105,7 +105,7 @@ export async function holdingMeta(tickers: string[]): Promise<Record<string, Hol
     const i = instruments[t];
     const n = notes[t] ?? {};
     const name = i?.name ?? t;
-    const fund = FUND.test(name);
+    const fund = i?.type ? i.type === 'ETF' : FUND.test(name);
     const home = countryOf(t);
     out[t] = {
       ticker: t,
@@ -173,6 +173,20 @@ function sameUnit(s: PriceSeries, brokerPrice: number | null): PriceSeries {
   const k = r > 50 && r < 200 ? 100 : r > 0.005 && r < 0.02 ? 0.01 : 1;
   if (k === 1) return s;
   return { ...s, points: s.points.map((p) => ({ ...p, close: p.close * k })), last: s.last * k, prevClose: s.prevClose === null ? null : s.prevClose * k };
+}
+
+/** The prices a holding was bought and sold at, in the account currency, on today's share basis. */
+function tradePrices(entries: LedgerEntry[], ticker: string, currency: string): { date: string; close: number }[] {
+  const mine = entries.filter((e) => e.ticker === ticker);
+  const splitAfter = (d: string) => mine.filter((e) => e.kind === 'split' && e.date > d).reduce((f, e) => f * (e.qty || 1), 1);
+  const out: { date: string; close: number }[] = [];
+  for (const e of mine) {
+    if ((e.kind !== 'buy' && e.kind !== 'sell') || !e.price || (e.currency ?? currency) !== currency) continue;
+    const p = e.price / splitAfter(e.date);
+    if (out.at(-1)?.date === e.date) out[out.length - 1] = { date: e.date, close: p };
+    else out.push({ date: e.date, close: p });
+  }
+  return out;
 }
 
 // ---------------- dashboard ----------------
@@ -276,6 +290,7 @@ async function bookPrices(entries: LedgerEntry[], meta: Record<string, HoldingMe
   for (const t of tickers) {
     const pos = snap?.positions.find((p) => p.ticker === t);
     let s = sameUnit(raw[t], pos?.price ?? null);
+    const trades = tradePrices(entries, t, currency);
     // No price feed for it: fall back to the broker's latest price, so today's value is still right.
     if (!s.points.length && pos?.price) {
       s = { symbol: t, points: [{ date: today(), close: pos.price }], last: pos.price, lastAt: snap!.syncedAt, prevClose: null, source: 'Trading 212', error: s.error };
@@ -288,7 +303,16 @@ async function bookPrices(entries: LedgerEntry[], meta: Record<string, HoldingMe
       prices[t] = { ...s, points: [], last: null, prevClose: null };
       continue;
     }
-    prices[t] = convert(s, rate);
+    const conv = convert(s, rate);
+    // Where the feed has no history (an old or changed symbol, a delisted share, or a source that
+    // only goes back a year), fill the gap with the prices actually paid and received, so the
+    // portfolio's past value doesn't drop to zero.
+    const startAt = conv.points[0]?.date ?? '9999-12-31';
+    const early = trades.filter((p) => p.date < startAt);
+    if (early.length) {
+      prices[t] = { ...conv, points: [...early, ...conv.points], last: conv.last ?? early.at(-1)!.close };
+      if (!conv.points.length && pos) problems.push(`${meta[t].name} (${t}): no price history; past values use the prices it was traded at.`);
+    } else prices[t] = conv;
   }
   return { prices, raw, native, problems, from };
 }
@@ -301,7 +325,7 @@ export async function bookDashboard(): Promise<BookDashboard> {
   const reporting = tickers.filter((t) => meta[t].reports && !countryOf(t));
   const [{ prices, raw, native, problems, from }, sp, usdRate, analysts, earnings] = await Promise.all([
     bookPrices(entries, meta, snap, currency),
-    getSp500(historyFrom()),
+    getSp500(entries[0] ? [historyFrom(), shiftDays(entries[0].date, -10)].sort()[0] : historyFrom()),
     rateSeries('USD', currency),
     getAnalysts(reporting),
     earningsFor(reporting),
