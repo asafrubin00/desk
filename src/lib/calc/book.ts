@@ -269,8 +269,10 @@ export function valueSeries(rawEntries: LedgerEntry[], prices: Record<string, Pr
         const c = closeOn(prices[t], iso);
         if (c !== null) v += c * q;
       }
+      // Money moved at the weekend counts on the next weekday, so it isn't mistaken for a gain.
+      const since = out.at(-1)?.date ?? '';
       const flow = entries
-        .filter((e) => e.date === iso && (e.kind === 'deposit' || e.kind === 'withdrawal'))
+        .filter((e) => e.date > since && e.date <= iso && (e.kind === 'deposit' || e.kind === 'withdrawal'))
         .reduce((a, e) => a + e.amount, 0);
       out.push({ date: iso, value: v, flow });
     }

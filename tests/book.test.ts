@@ -74,3 +74,16 @@ describe('time-weighted return through an emptied account', () => {
     expect(r).toBeLessThan(0.23);
   });
 });
+
+describe('weekend deposits', () => {
+  it('counts a Saturday deposit as money in on Monday, not as a gain', async () => {
+    const { valueSeries, timeWeighted } = await import('@/lib/calc/book');
+    const e = [
+      { id: '1', date: '2024-12-19', account: 'T212', kind: 'deposit' as const, amount: 1000 },
+      { id: '2', date: '2024-12-21', account: 'T212', kind: 'deposit' as const, amount: 500 }, // a Saturday
+    ];
+    const s = valueSeries(e, {}, '2024-12-24');
+    expect(s.find((p) => p.date === '2024-12-23')!.flow).toBe(500);
+    expect(timeWeighted(s, '2024-12-19', '2024-12-24').ret).toBeCloseTo(0, 10);
+  });
+});
