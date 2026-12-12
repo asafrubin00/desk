@@ -290,11 +290,19 @@ export function timeWeighted(series: ValuePoint[], from: string, to: string): { 
   const startIdx = before ? series.indexOf(before) : series.indexOf(pts[0]);
   const window = series.slice(startIdx, series.indexOf(pts.at(-1)!) + 1);
   if (window.length < 2) return { ret: null, path: [] };
+  // Each day: gain over the money at work, counting the day's deposits or withdrawals as there
+  // for half the day (Modified Dietz), since money put in is usually invested that day.
+  // Days when the account is all but empty (sold out and withdrawn, say) are skipped: a few
+  // pence of interest on a near-zero balance isn't a return worth compounding.
+  const scale = Math.max(...window.map((p) => Math.abs(p.value)), 1);
+  const floor = Math.max(1, scale * 0.01);
   let growth = 1;
   const path: { date: string; ret: number }[] = [{ date: window[0].date, ret: 0 }];
   for (let i = 1; i < window.length; i++) {
     const prev = window[i - 1].value;
-    if (prev > 0) growth *= (window[i].value - window[i].flow) / prev;
+    const { value, flow } = window[i];
+    const base = prev + flow / 2;
+    if (base > floor) growth *= 1 + (value - prev - flow) / base;
     path.push({ date: window[i].date, ret: growth - 1 });
   }
   return { ret: growth - 1, path };

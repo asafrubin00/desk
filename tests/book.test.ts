@@ -57,3 +57,20 @@ describe('trading costs in the account currency', () => {
     expect(s.cash).toBeCloseTo(418.5, 9);
   });
 });
+
+describe('time-weighted return through an emptied account', () => {
+  it('ignores days when the account is all but empty instead of compounding noise', async () => {
+    const { timeWeighted } = await import('@/lib/calc/book');
+    const s = [
+      { date: '2026-01-01', value: 1000, flow: 1000 },
+      { date: '2026-01-02', value: 1100, flow: 0 }, // +10%
+      { date: '2026-01-03', value: 0.5, flow: -1100 }, // sold out and withdrew
+      { date: '2026-01-04', value: 1.0, flow: 0 }, // pennies: not a +100% day
+      { date: '2026-01-05', value: 2001, flow: 2000 }, // back in
+      { date: '2026-01-06', value: 2201.1, flow: 0 }, // +10%
+    ];
+    const r = timeWeighted(s, '2026-01-01', '2026-01-06').ret!;
+    expect(r).toBeGreaterThan(0.2);
+    expect(r).toBeLessThan(0.23);
+  });
+});
