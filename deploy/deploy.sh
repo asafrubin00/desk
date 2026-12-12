@@ -13,16 +13,24 @@ case "$which" in
   *) echo "Usage: ./deploy/deploy.sh private|demo" >&2; exit 1 ;;
 esac
 npm test
+# One env file per deploy: the checked-in settings plus the owner's, from local.env.
+envfile="$(mktemp)"
+trap 'rm -f "$envfile"' EXIT
+cat "deploy/$which.env.yaml" > "$envfile"
+q() { printf '%s: "%s"\n' "$1" "$2" >> "$envfile"; }
+if [ "$which" = private ]; then
+  q ALLOWED_EMAILS "$OWNER_EMAIL"; q AUTH_URL "$PRIVATE_URL"; q BACKUP_BUCKET "$BACKUP_BUCKET"; q SEC_USER_AGENT "Desk research ($OWNER_EMAIL)"
+else
+  q SEC_USER_AGENT "Desk demo ($OWNER_EMAIL)"
+fi
 common=(--project "$PROJECT" --region "$REGION" --source . --allow-unauthenticated
   --memory 1Gi --cpu 1 --min-instances 0 --timeout 300 --concurrency 20 --quiet)
 if [ "$which" = private ]; then
   gcloud run deploy desk "${common[@]}" --max-instances 2 \
-    --env-vars-file deploy/private.env.yaml \
-    --update-env-vars "ALLOWED_EMAILS=$OWNER_EMAIL,AUTH_URL=$PRIVATE_URL,BACKUP_BUCKET=$BACKUP_BUCKET,SEC_USER_AGENT=Desk research ($OWNER_EMAIL)" \
+    --env-vars-file "$envfile" \
     --set-secrets "DATABASE_URL=DATABASE_URL:latest,AUTH_SECRET=AUTH_SECRET:latest,AUTH_GOOGLE_ID=AUTH_GOOGLE_ID:latest,AUTH_GOOGLE_SECRET=AUTH_GOOGLE_SECRET:latest,ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:latest,BACKUP_TOKEN=BACKUP_TOKEN:latest,T212_API_KEY=T212_API_KEY:latest,T212_API_SECRET=T212_API_SECRET:latest"
 else
   gcloud run deploy desk-demo "${common[@]}" --max-instances 3 \
-    --env-vars-file deploy/demo.env.yaml \
-    --update-env-vars "SEC_USER_AGENT=Desk demo ($OWNER_EMAIL)" \
+    --env-vars-file "$envfile" \
     --set-secrets "DATABASE_URL=DEMO_DATABASE_URL:latest,AUTH_SECRET=DEMO_AUTH_SECRET:latest,ANTHROPIC_API_KEY=DEMO_ANTHROPIC_API_KEY:latest"
 fi
