@@ -276,7 +276,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const fmtDay = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
 
 /** Prices for everything ever held, in the account currency, from just before the first trade. */
-async function bookPrices(entries: LedgerEntry[], meta: Record<string, HoldingMeta>, snap: AccountSnapshot | null, currency: string) {
+export async function bookPrices(entries: LedgerEntry[], meta: Record<string, HoldingMeta>, snap: AccountSnapshot | null, currency: string) {
   const tickers = Object.keys(meta);
   const first = entries[0]?.date ?? today();
   const from = [historyFrom(), shiftDays(first, -10)].sort()[0];
