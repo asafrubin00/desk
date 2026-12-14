@@ -17,6 +17,7 @@ import { ColumnsMenu } from './watchlist/ColumnsMenu';
 import { HeaderMenu, isActive, passes, TagCell, TagFilter, type Filter, type Filters } from './watchlist/filters';
 import { WatchPerformance } from './watchlist/WatchPerformance';
 import { WatchHeatmap } from './watchlist/WatchHeatmap';
+import { ExportDialog, ImportDialog } from './watchlist/TransferDialog';
 
 type View = 'table' | 'performance' | 'heatmap';
 type Density = 'compact' | 'comfortable';
@@ -25,7 +26,8 @@ function savePref(key: string, value: unknown) {
   void fetch('/api/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, value }) }).catch(() => {});
 }
 
-export function WatchlistsView({ rows, watchlists, prefs = {} }: { rows: CompanyRow[]; watchlists: Watchlist[]; prefs?: Record<string, unknown> }) {
+/** `transfer`: show Export and Import (the server decides who may; see canTransferWatchlists). */
+export function WatchlistsView({ rows, watchlists, prefs = {}, transfer = false }: { rows: CompanyRow[]; watchlists: Watchlist[]; prefs?: Record<string, unknown>; transfer?: boolean }) {
   // Column choices saved before tags existed (plain arrays) get the Tags column after Company.
   const [cols, setCols] = useState<Record<string, string[]>>(() =>
     Object.fromEntries(
@@ -76,6 +78,8 @@ export function WatchlistsView({ rows, watchlists, prefs = {} }: { rows: Company
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<{ row: CompanyRow; list: Watchlist; x: number; y: number } | null>(null);
+  const [exporting, setExporting] = useState<Watchlist | null>(null);
+  const [importing, setImporting] = useState(false);
 
   async function member(t: string, body: { id: string; on: boolean } | { name: string }) {
     const r = await call('/api/watchlists/membership', 'POST', { ticker: t, ...body });
@@ -151,6 +155,11 @@ export function WatchlistsView({ rows, watchlists, prefs = {} }: { rows: Company
         <button onClick={create} disabled={busy} className="px-3 py-1.5 rounded bg-ink text-paper text-sm font-medium disabled:opacity-50">
           + New watchlist
         </button>
+        {transfer && (
+          <button onClick={() => setImporting(true)} disabled={busy} className="px-3 py-1.5 rounded border border-rule-strong text-sm text-ink-2 hover:text-ink disabled:opacity-50">
+            Import watchlist
+          </button>
+        )}
         {watchlists.length > 0 && (
           <button onClick={() => setOpen(open.length === watchlists.length ? [] : watchlists.map((w) => w.id))} className="text-sm text-link">
             {open.length === watchlists.length ? 'Collapse all' : 'Expand all'}
@@ -239,6 +248,11 @@ export function WatchlistsView({ rows, watchlists, prefs = {} }: { rows: Company
                   <button onClick={() => void copyText(`${location.origin}/w/${w.slug}`, `Link to “${w.name}” copied. Anyone on the Desk can open it.`)} className="text-link">
                     Copy link
                   </button>
+                  {transfer && (
+                    <button onClick={() => setExporting(w)} className="text-link">
+                      Export
+                    </button>
+                  )}
                   <button onClick={() => rename(w)} className="text-muted hover:text-ink">Rename</button>
                   <button onClick={() => remove(w)} className="text-muted hover:text-bad">Delete</button>
                 </span>
@@ -398,6 +412,19 @@ export function WatchlistsView({ rows, watchlists, prefs = {} }: { rows: Company
           );
         })}
       </div>
+      {exporting && <ExportDialog list={exporting} onClose={() => setExporting(null)} />}
+      {importing && (
+        <ImportDialog
+          watchlists={watchlists}
+          onClose={() => setImporting(false)}
+          onDone={(id) => {
+            setImporting(false);
+            setOpen((o) => (o.includes(id) ? o : [...o, id]));
+            setTagState((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== id)));
+            router.refresh();
+          }}
+        />
+      )}
       {menu && <RowMenu row={menu.row} watchlists={watchlists} at={{ x: menu.x, y: menu.y }} actions={actionsFor(menu.row, menu.list)} onClose={() => setMenu(null)} />}
     </div>
   );
