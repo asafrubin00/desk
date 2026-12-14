@@ -6,16 +6,17 @@ const BODY = String.raw`
 // Desk: add a company to a watchlist in a few taps.
 // Run from: the home-screen widget, Siri, the Share sheet (a headline or link), or Scriptable.
 
-const API = ORIGIN + "/api/widget/quick";
+// Every Desk this script adds to: this one first, then any in MORE_DESKS.
+const DESKS = [{ name: NAME, origin: ORIGIN, code: CODE }].concat(typeof MORE_DESKS === "undefined" ? [] : MORE_DESKS);
 
-async function call(method, query, body) {
-  const req = new Request(API + (query || ""));
+async function call(desk, method, query, body) {
+  const req = new Request(desk.origin + "/api/widget/quick" + (query || ""));
   req.method = method;
-  req.headers = { Authorization: "Bearer " + CODE, "Content-Type": "application/json" };
+  req.headers = { Authorization: "Bearer " + desk.code, "Content-Type": "application/json" };
   req.timeoutInterval = 45;
   if (body) req.body = JSON.stringify(body);
   let json = {};
-  try { json = await req.loadJSON(); } catch (e) { throw new Error("Could not reach the Desk."); }
+  try { json = await req.loadJSON(); } catch (e) { throw new Error("Could not reach " + (DESKS.length > 1 ? desk.name : "the Desk") + "."); }
   if (req.response.statusCode >= 400) throw new Error(json.error || ("Error " + req.response.statusCode));
   return json;
 }
@@ -61,7 +62,7 @@ if (config.runsInWidget) {
   const l = w.addText("Add to watchlist");
   l.font = Font.semiboldSystemFont(13);
   l.textColor = new Color("#e8e6e1");
-  const s = w.addText("Desk");
+  const s = w.addText(DESKS.length > 1 ? DESKS.map((d) => d.name).join(" · ") : NAME);
   s.font = Font.systemFont(10);
   s.textColor = new Color("#958f80");
   Script.setWidget(w);
@@ -77,11 +78,11 @@ try {
   if (!input) input = await ask("Add to watchlist", "Which company?");
   if (!input) { Script.complete(); return; }
 
-  let found = await call("GET", "?op=search&q=" + encodeURIComponent(input));
+  let found = await call(DESKS[0], "GET", "?op=search&q=" + encodeURIComponent(input));
   while (!found.results.length) {
     input = await ask("Nothing found", "No company matched “" + found.query + "”. Try another name or the ticker.", input.length < 40 ? input : "");
     if (!input) { Script.complete(); return; }
-    found = await call("GET", "?op=search&q=" + encodeURIComponent(input));
+    found = await call(DESKS[0], "GET", "?op=search&q=" + encodeURIComponent(input));
   }
 
   const labels = found.results.map((m) => m.name + " · " + m.ticker + (m.exchange ? " · " + m.exchange : "") + (m.on.length ? "  (on " + m.on.join(", ") + ")" : ""));
@@ -89,9 +90,21 @@ try {
   if (pick === null) { Script.complete(); return; }
   const company = found.results[pick];
 
-  const { lists } = await call("GET", "");
-  if (!lists.length) throw new Error("There are no watchlists on the Desk yet. Make one there first.");
-  const li = lists.length === 1 ? 0 : await choose("Add " + company.ticker + " to…", null, lists.map((l, i) => (i === 0 ? "★ " : "") + l.name + "  (" + l.count + ")"));
+  // The lists on every Desk, in one choice; a Desk that can't be reached is left out.
+  const many = DESKS.length > 1;
+  const lists = [];
+  const missed = [];
+  for (const desk of DESKS) {
+    try {
+      const r = await call(desk, "GET", "");
+      r.lists.forEach((l, i) => lists.push(Object.assign({}, l, { desk: desk, first: i === 0 })));
+    } catch (e) {
+      if (!many) throw e;
+      missed.push(desk.name);
+    }
+  }
+  if (!lists.length) throw new Error(missed.length ? "Could not reach " + missed.join(" or ") + "." : "There are no watchlists on the Desk yet. Make one there first.");
+  const li = lists.length === 1 ? 0 : await choose("Add " + company.ticker + " to…", missed.length ? "Not reachable just now: " + missed.join(", ") : null, lists.map((l) => (l.first ? "★ " : "") + (many ? l.desk.name + " · " : "") + l.name + "  (" + l.count + ")"));
   if (li === null) { Script.complete(); return; }
   const list = lists[li];
 
@@ -101,12 +114,12 @@ try {
     if (ti !== null && ti > 0) tag = list.tags[ti - 1];
   }
 
-  const res = await call("POST", "", { ticker: company.ticker, watchlistId: list.id, tag: tag });
+  const res = await call(list.desk, "POST", "", { ticker: company.ticker, watchlistId: list.id, tag: tag });
   if (config.runsWithSiri) Speech.speak(res.message);
   const n = new Notification();
   n.title = res.added ? "Added to watchlist" : "Already on the list";
   n.body = res.message;
-  n.openURL = ORIGIN + "/companies?tab=watchlists";
+  n.openURL = list.desk.origin + "/companies?tab=watchlists";
   await n.schedule();
   if (!config.runsInActionExtension && !config.runsWithSiri) await say(res.added ? "Added ✓" : "Already there", res.message);
 } catch (e) {
@@ -115,6 +128,26 @@ try {
 Script.complete();
 `;
 
-export function quickAddScript(code: string, origin: string): string {
-  return `const CODE = ${JSON.stringify(code)};\nconst ORIGIN = ${JSON.stringify(origin)};\n${BODY}`;
+export interface OtherDesk {
+  name: string;
+  origin: string;
+  code: string;
+}
+
+/**
+ * The script for this Desk. `more` adds other Desks the same script can add to: their lists
+ * then show in the same choice, by Desk name. Each keeps its own access code.
+ */
+export function quickAddScript(code: string, origin: string, opts: { name?: string; more?: OtherDesk[] } = {}): string {
+  const head = [`const CODE = ${JSON.stringify(code)};`, `const ORIGIN = ${JSON.stringify(origin)};`, `const NAME = ${JSON.stringify(opts.name?.trim() || 'Desk')};`];
+  if (opts.more?.length) head.push(`const MORE_DESKS = ${JSON.stringify(opts.more.map((d) => ({ name: d.name.trim() || 'Other Desk', origin: d.origin.replace(/\/+$/, ''), code: d.code })))};`);
+  return `${head.join('\n')}\n${BODY}`;
+}
+
+/** Reads the address and access code out of a quick-add script made by any Desk. */
+export function readQuickAddScript(text: string): { origin: string; code: string; name: string | null } | null {
+  const code = text.match(/const CODE = "(dsk_[^"]+)"/)?.[1];
+  const origin = text.match(/const ORIGIN = "(https:\/\/[^"\s]+)"/)?.[1];
+  if (!code || !origin) return null;
+  return { code, origin, name: text.match(/const NAME = "([^"]*)"/)?.[1] ?? null };
 }
