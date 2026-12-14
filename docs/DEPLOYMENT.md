@@ -4,7 +4,7 @@ Two services from the same code, in one Google Cloud project, each with its own 
 
 | Service | What it is | Sign-in | Database |
 |---|---|---|---|
-| `desk` | The private Desk: the owner's Trading 212 account | Google, one address | Neon Postgres (own project) |
+| `desk` | The private Desk: the owner's Trading 212 account | Google, allowlisted addresses | Neon Postgres (own project) |
 | `desk-demo` | The public demo: a made-up portfolio | None (`DEMO_MODE=1`) | A second Neon database |
 
 To deploy a new version: `./deploy/deploy.sh private` or `./deploy/deploy.sh demo` (runs the tests,

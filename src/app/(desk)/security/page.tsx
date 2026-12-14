@@ -29,7 +29,7 @@ const LABEL: Record<string, string> = {
 };
 
 const CONTROLS: { area: string; control: string; owner: string }[] = [
-  { area: 'Access', control: 'Sign-in with Google, for the one address on the allowlist (below), rechecked on every request.', owner: 'Site' },
+  { area: 'Access', control: 'Sign-in with Google, for the addresses on the allowlist (below), rechecked on every request.', owner: 'Site' },
   { area: 'Access', control: 'Sessions expire after 24 hours.', owner: 'Site' },
   { area: 'Access', control: 'Phone widget access codes open one read-only feed (portfolio return against the S&P 500; no holdings, values or account details). Stored only as a hash, tied to an allowlisted user, and can be switched off on the Phone widget page.', owner: 'Site' },
   { area: 'Access', control: '2-step verification on the Google account that signs in.', owner: 'Owner' },
