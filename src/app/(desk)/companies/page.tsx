@@ -4,6 +4,7 @@ import { earningsWeek, mondayOf } from '@/lib/server/calendar';
 import { companyTable } from '@/lib/server/companies';
 import { requireUser } from '@/lib/server/session';
 import { getPrefs } from '@/lib/server/prefs';
+import { canTransferWatchlists } from '@/lib/server/watchlist-transfer';
 import { CompaniesTable } from '@/components/dash/CompaniesTable';
 import { Heatmap } from '@/components/heatmap/Heatmap';
 import { WatchlistsView } from '@/components/dash/WatchlistsView';
@@ -35,7 +36,7 @@ export default async function CompaniesPage({ searchParams }: PageProps<'/compan
   if (tab === 'watchlists')
     return (
       <Shell tab={tab}>
-        <WatchlistsView rows={rows} watchlists={watchlists} prefs={await getPrefs(user.email, 'wl:')} />
+        <WatchlistsView rows={rows} watchlists={watchlists} prefs={await getPrefs(user.email, 'wl:')} transfer={canTransferWatchlists(user)} />
       </Shell>
     );
 
