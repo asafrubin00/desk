@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Desk Watchlist options</title>
+    <style>
+      body { font: 14px -apple-system, system-ui, sans-serif; margin: 16px; max-width: 560px; color: #1b1d20; }
+      .row { display: flex; gap: 6px; margin-bottom: 6px; }
+      input { padding: 6px 8px; border: 1px solid #bbb; border-radius: 5px; font: inherit; }
+      input.name { width: 9rem; }
+      input.url { flex: 1; }
+      button { padding: 6px 10px; border-radius: 5px; border: 1px solid #bbb; background: #fff; font: inherit; cursor: pointer; }
+      button.primary { background: #1b1d20; color: #fff; border-color: #1b1d20; }
+      p.hint { color: #666; font-size: 12px; }
+      #msg { margin-left: 8px; color: #2e7d32; }
+    </style>
+  </head>
+  <body>
+    <h3>Desks to add to</h3>
+    <p class="hint">The address you open each Desk at (https://…). With more than one, the right-click menu, the toolbar button and the keyboard shortcut ask which Desk. These stay in your Chrome; nothing is sent anywhere.</p>
+    <div id="rows"></div>
+    <p>
+      <button id="add">+ Add a Desk</button>
+      <button id="save" class="primary">Save</button><span id="msg"></span>
+    </p>
+    <script src="options.js"></script>
+  </body>
+</html>

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { WidgetToken } from '@/lib/server/widget';
 import { widgetScript } from '@/lib/widget-script';
-import { quickAddScript } from '@/lib/quick-add-script';
+import { quickAddScript, readQuickAddScript, type OtherDesk } from '@/lib/quick-add-script';
 import { Panel } from '@/components/dash/bits';
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
@@ -15,7 +15,15 @@ export function WidgetSetup({ codes, origin }: { codes: WidgetToken[]; origin: s
   const router = useRouter();
   const [script, setScript] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [quick, setQuick] = useState<string | null>(null);
+  const [quickCode, setQuickCode] = useState<string | null>(null);
+  const [thisName, setThisName] = useState('');
+  const [other, setOther] = useState<{ text: string; name: string }>({ text: '', name: '' });
+  const otherDesk: OtherDesk | null = (() => {
+    const r = other.text.trim() ? readQuickAddScript(other.text) : null;
+    return r && r.origin !== origin ? { origin: r.origin, code: r.code, name: other.name.trim() || r.name || 'Other Desk' } : null;
+  })();
+  const otherError = other.text.trim() && !otherDesk ? (readQuickAddScript(other.text) ? 'That script is for this Desk; paste the other Desk’s.' : 'That isn’t a quick-add script. Copy the whole script from the other Desk’s Phone widget page.') : null;
+  const quick = quickCode ? quickAddScript(quickCode, origin, { name: thisName || undefined, more: otherDesk ? [otherDesk] : [] }) : null;
   const [quickCopied, setQuickCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -51,7 +59,7 @@ export function WidgetSetup({ codes, origin }: { codes: WidgetToken[]; origin: s
       const r = await fetch('/api/widget/codes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'Quick add', scopes: ['read', 'watchlists'] }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? 'Could not create a code.');
-      setQuick(quickAddScript(j.token, origin));
+      setQuickCode(j.token);
       setQuickCopied(false);
       router.refresh();
     } catch (e) {
@@ -140,6 +148,21 @@ export function WidgetSetup({ codes, origin }: { codes: WidgetToken[]; origin: s
                 <span className="text-xs text-muted">Its code can search and add to watchlists, never remove anything. Shown only this once.</span>
               </div>
               <textarea readOnly value={quick} rows={6} className="field-input w-full px-2.5 py-2 text-xs font-mono" onFocus={(e) => e.currentTarget.select()} aria-label="Quick-add script" />
+              <details className="text-sm text-ink-2" onToggle={() => setQuickCopied(false)}>
+                <summary className="cursor-pointer text-link">Use one button for more than one Desk</summary>
+                <div className="mt-2 space-y-2">
+                  <p>
+                    Paste the quick-add script you made on another Desk. This script then offers that Desk’s watchlists too, by name, in the same list. It stays on your phone: neither Desk learns about the other.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <input value={thisName} onChange={(e) => { setThisName(e.target.value); setQuickCopied(false); }} maxLength={30} placeholder="Name for this Desk" className="field-input px-2.5 py-1.5 text-sm" aria-label="Name for this Desk" />
+                    <input value={other.name} onChange={(e) => { setOther((o) => ({ ...o, name: e.target.value })); setQuickCopied(false); }} maxLength={30} placeholder="Name for the other Desk" className="field-input px-2.5 py-1.5 text-sm" aria-label="Name for the other Desk" />
+                  </div>
+                  <textarea value={other.text} onChange={(e) => { setOther((o) => ({ ...o, text: e.target.value })); setQuickCopied(false); }} rows={3} placeholder="Paste the other Desk’s quick-add script" className="field-input w-full px-2.5 py-2 text-xs font-mono" aria-label="Other Desk’s quick-add script" />
+                  {otherError && <p className="text-bad">{otherError}</p>}
+                  {otherDesk && <p className="text-good">Added {otherDesk.name}. Copy the script above again and replace the one in Scriptable.</p>}
+                </div>
+              </details>
             </>
           )}
         </div>
