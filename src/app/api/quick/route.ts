@@ -11,7 +11,10 @@ export const GET = handler(async (req, user) => {
   return NextResponse.json(await quickLists(user.email));
 });
 
-const Body = z.object({ ticker: z.string().trim().min(1).max(20), watchlistId: z.string().min(1).max(80), tag: z.string().trim().max(30).nullish() });
+// An existing list (watchlistId) or a new one by name (newList).
+const Body = z
+  .object({ ticker: z.string().trim().min(1).max(20), watchlistId: z.string().min(1).max(80).nullish(), newList: z.string().trim().min(1).max(60).nullish(), tag: z.string().trim().max(30).nullish() })
+  .refine((b) => !!b.watchlistId !== !!b.newList);
 
 export const POST = handler(async (req, user) => {
   const p = Body.safeParse(await req.json().catch(() => null));

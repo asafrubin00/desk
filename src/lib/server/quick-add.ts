@@ -8,7 +8,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { canonTicker } from '../ticker';
 import { AI_MODEL, aiConfigured } from './ai';
-import { addWatchlistTag, listWatchlists, setItemTags, setWatchlistMember } from './companies';
+import { addWatchlistTag, createWatchlist, listWatchlists, setItemTags, setWatchlistMember } from './companies';
 import { audit } from './db';
 import { getPrefs, setPref } from './prefs';
 import { searchSymbols, type SymbolMatch } from './symbols';
@@ -114,9 +114,21 @@ export async function quickLists(email: string) {
   return { lists: out, last };
 }
 
-export async function quickAdd(email: string, input: { ticker: string; watchlistId: string; tag?: string | null }): Promise<{ message: string; added: boolean }> {
+/** Adds one company to an existing list (watchlistId) or to a new one by name (newList; an existing list with that name is reused). */
+export async function quickAdd(
+  email: string,
+  input: { ticker: string; watchlistId?: string | null; newList?: string | null; tag?: string | null },
+): Promise<{ message: string; added: boolean; watchlistId: string }> {
   const user = { email, name: email.split('@')[0] };
-  const list = (await listWatchlists()).find((w) => w.id === input.watchlistId);
+  const lists = await listWatchlists();
+  const newName = input.newList?.trim().slice(0, 60);
+  let list = newName ? lists.find((w) => w.name.toLowerCase() === newName.toLowerCase()) : lists.find((w) => w.id === input.watchlistId);
+  let created = false;
+  if (!list && newName) {
+    const id = await createWatchlist(newName, user);
+    list = (await listWatchlists()).find((w) => w.id === id);
+    created = true;
+  }
   if (!list) throw new Error('That watchlist no longer exists.');
   const ticker = canonTicker(input.ticker);
   const added = await setWatchlistMember(list.id, ticker, true, user);
@@ -129,6 +141,7 @@ export async function quickAdd(email: string, input: { ticker: string; watchlist
     tagged = `, tagged “${tag}”`;
   }
   await setPref(email, 'quick:last', list.id);
-  await audit(email, 'watchlist.quickadd', null, { ticker, watchlist: list.name, tag: tag ?? null });
-  return { added, message: added ? `Added ${ticker} to ${list.name}${tagged}.` : `${ticker} was already on ${list.name}${tagged}.` };
+  await audit(email, 'watchlist.quickadd', null, { ticker, watchlist: list.name, tag: tag ?? null, created });
+  const message = created ? `Created ${list.name} and added ${ticker}${tagged}.` : added ? `Added ${ticker} to ${list.name}${tagged}.` : `${ticker} was already on ${list.name}${tagged}.`;
+  return { added, message, watchlistId: list.id };
 }
