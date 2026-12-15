@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 
 type Match = { ticker: string; name: string; exchange: string; on: string[] };
 type List = { id: string; name: string; count: number; tags: string[] };
+const NEW = '__new__';
 
 export function QuickAdd({ selection, title: rawTitle, url }: { selection: string; title: string; url: string }) {
   // Page titles often end with the site's name ("… | Financial Times"); drop it.
@@ -18,6 +19,9 @@ export function QuickAdd({ selection, title: rawTitle, url }: { selection: strin
   const [lists, setLists] = useState<List[]>([]);
   const [list, setList] = useState('');
   const [tag, setTag] = useState('');
+  // "＋ New list…" in the List menu: type a name, and the first Add creates it.
+  const [newName, setNewName] = useState('');
+  const creating = list === NEW;
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -44,7 +48,7 @@ export function QuickAdd({ selection, title: rawTitle, url }: { selection: strin
       .then((r) => r.json())
       .then((j) => {
         setLists(j.lists ?? []);
-        setList(j.lists?.[0]?.id ?? '');
+        setList(j.lists?.[0]?.id ?? NEW);
       })
       .catch(() => setErr('Could not load your watchlists.'));
     const t = first ? setTimeout(() => void search(first, !selection && title && url ? url : undefined), 0) : undefined;
@@ -53,14 +57,27 @@ export function QuickAdd({ selection, title: rawTitle, url }: { selection: strin
   }, []);
 
   async function add(m: Match) {
+    const name = newName.trim();
+    if (creating && !name) return setErr('Name the new list first.');
     setBusy(true);
     setErr(null);
-    const res = await fetch('/api/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticker: m.ticker, watchlistId: list, tag: tag || null }) });
+    const target = creating ? { newList: name } : { watchlistId: list, tag: tag || null };
+    const res = await fetch('/api/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticker: m.ticker, ...target }) });
     const j = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setErr(j.error ?? 'Could not add it.');
     setDone(j.message);
-    setResults((rs) => rs?.map((r) => (r.ticker === m.ticker ? { ...r, on: [...new Set([...r.on, lists.find((l) => l.id === list)?.name ?? ''])] } : r)) ?? null);
+    let listName = lists.find((l) => l.id === list)?.name ?? '';
+    if (creating && j.watchlistId) {
+      // Show the new (or matching) list as chosen, so a second Add goes to it too.
+      const known = lists.find((l) => l.id === j.watchlistId);
+      listName = known?.name ?? name;
+      if (!known) setLists((ls) => [...ls, { id: j.watchlistId, name, count: 0, tags: [] }]);
+      setList(j.watchlistId);
+      setNewName('');
+    }
+    setLists((ls) => ls.map((l) => (l.id === (j.watchlistId ?? list) ? { ...l, count: l.count + (j.added ? 1 : 0) } : l)));
+    setResults((rs) => rs?.map((r) => (r.ticker === m.ticker ? { ...r, on: [...new Set([...r.on, listName])] } : r)) ?? null);
     // Opened by the bookmark or the Chrome extension (x=1): close once added.
     if (window.opener || new URLSearchParams(window.location.search).get('x') === '1') setTimeout(() => window.close(), 1800);
   }
@@ -97,11 +114,12 @@ export function QuickAdd({ selection, title: rawTitle, url }: { selection: strin
                 {l.name} ({l.count})
               </option>
             ))}
+            <option value={NEW}>＋ New list…</option>
           </select>
         </label>
         <label>
           <span className="block text-xs text-muted mb-1">Tag</span>
-          <select className="field-input w-full px-2 py-1.5" value={tag} onChange={(e) => setTag(e.target.value)} disabled={!current?.tags.length}>
+          <select className="field-input w-full px-2 py-1.5" value={tag} onChange={(e) => setTag(e.target.value)} disabled={creating || !current?.tags.length}>
             <option value="">No tag</option>
             {current?.tags.map((t) => (
               <option key={t}>{t}</option>
@@ -109,6 +127,14 @@ export function QuickAdd({ selection, title: rawTitle, url }: { selection: strin
           </select>
         </label>
       </div>
+
+      {creating && (
+        <label className="block text-sm">
+          <span className="block text-xs text-muted mb-1">New list name</span>
+          <input autoFocus className="field-input w-full px-2 py-1.5" maxLength={60} placeholder="e.g. Nuclear" value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <span className="block text-xs text-muted mt-1">Created when you add the first company.</span>
+        </label>
+      )}
 
       {done && <p className="text-sm text-good">✓ {done}</p>}
       {err && <p className="text-sm text-bad">{err}</p>}
@@ -129,7 +155,7 @@ export function QuickAdd({ selection, title: rawTitle, url }: { selection: strin
                     {m.on.length > 0 && ` · on ${m.on.join(', ')}`}
                   </div>
                 </div>
-                <button onClick={() => add(m)} disabled={busy || !list || !!here} className="px-3 py-1 rounded border border-rule-strong text-sm text-ink hover:bg-paper disabled:opacity-40">
+                <button onClick={() => add(m)} disabled={busy || !list || (creating && !newName.trim()) || !!here} className="px-3 py-1 rounded border border-rule-strong text-sm text-ink hover:bg-paper disabled:opacity-40">
                   {here ? 'Added' : 'Add'}
                 </button>
               </li>
