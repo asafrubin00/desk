@@ -25,6 +25,8 @@ import type { PricePoint, PriceSeries } from '../calc/book';
 import { tvQuote } from './tradingview';
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
+/** Nasdaq either answers within a second or two or stalls until the timeout, so don't wait long or retry. */
+const NASDAQ_TIMEOUT_MS = 6_000;
 const NASDAQ_HEADERS = { 'User-Agent': UA, Accept: 'application/json', Origin: 'https://www.nasdaq.com', Referer: 'https://www.nasdaq.com/' };
 
 export interface Instrument {
@@ -93,8 +95,19 @@ function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return p;
 }
 
-/** Older than two days: wait for a fresh copy rather than showing it. */
-const tooOld = (fetchedAt: string) => Date.now() - Date.parse(fetchedAt) > 2 * 86_400_000;
+/** The longest a page waits for a provider when nothing is cached yet. Price providers can stall
+ *  (Nasdaq holds connections open, CNBC and Yahoo refuse cloud servers), and a page that waits on
+ *  them hangs until Cloud Run cuts it off at five minutes. */
+const FIRST_FETCH_DEADLINE_MS = 10_000;
+
+/** `p`, or `fallback` if it hasn't settled within `ms`. `p` keeps running and still fills the cache. */
+function withDeadline<T>(p: Promise<T>, ms: number, fallback: () => T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback()), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
 
 /** Runs after the response is sent when there is a request; otherwise just starts it. */
 function inBackground(fn: () => Promise<unknown>) {
@@ -108,7 +121,7 @@ function inBackground(fn: () => Promise<unknown>) {
 
 /** A Nasdaq API call's data: null when Nasdaq answered with nothing, undefined when it couldn't be reached. */
 function nasdaqData(url: string): Promise<any | null | undefined> { // eslint-disable-line @typescript-eslint/no-explicit-any
-  return slot(() => fetchWithRetry(url, { provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 1, timeoutMs: 12_000 }))
+  return slot(() => fetchWithRetry(url, { provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 0, timeoutMs: NASDAQ_TIMEOUT_MS }))
     .then((r) => r.json())
     .then((j) => (j && typeof j === 'object' ? (j.data ?? null) : undefined))
     .catch(() => undefined);
@@ -172,9 +185,9 @@ async function fromNasdaq(symbol: string, cls: 'stocks' | 'etf' | 'index', from:
   const sym = symbol; // Nasdaq's API takes class shares as "BRK.B"
   const [hRes, iRes] = await Promise.all([
     fetchWithRetry(`https://api.nasdaq.com/api/quote/${encodeURIComponent(sym)}/historical?assetclass=${cls}&fromdate=${from}&todate=${to}&limit=9999`, {
-      provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 1, timeoutMs: 12_000,
+      provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 0, timeoutMs: NASDAQ_TIMEOUT_MS,
     }),
-    fetchWithRetry(`https://api.nasdaq.com/api/quote/${encodeURIComponent(sym)}/info?assetclass=${cls}`, { provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 1, timeoutMs: 12_000 }),
+    fetchWithRetry(`https://api.nasdaq.com/api/quote/${encodeURIComponent(sym)}/info?assetclass=${cls}`, { provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 0, timeoutMs: NASDAQ_TIMEOUT_MS }),
   ]);
   const rows: { date: string; close: string }[] = (await hRes.json().catch(() => null))?.data?.tradesTable?.rows ?? [];
   if (!rows.length) throw new Error('Nasdaq returned no history');
@@ -241,13 +254,19 @@ export function getSeries(inst: Instrument, from: string): Promise<PriceSeries> 
   return once(key, async () => {
     const cached = await cacheGet<PriceSeries>(key, PRICE_TTL_MS).catch(() => null);
     if (cached?.fresh) return cached.value;
-    // Slightly old data: show it now and refresh in the background, so pages stay fast.
-    if (cached && Date.now() - Date.parse(cached.fetchedAt) < 3 * 86_400_000 && !background.has(key)) {
-      background.add(key);
-      void refreshSeries(inst, from, key).finally(() => background.delete(key));
+    // Old data, however old: show it now and refresh in the background, so pages never wait on a
+    // provider. Holdings whose last price is out of date are flagged on the page.
+    if (cached) {
+      if (!background.has(key)) {
+        background.add(key);
+        void refreshSeries(inst, from, key).finally(() => background.delete(key));
+      }
       return cached.value;
     }
-    return refreshSeries(inst, from, key, cached);
+    return withDeadline(refreshSeries(inst, from, key, cached), FIRST_FETCH_DEADLINE_MS, () => ({
+      symbol: inst.ticker, points: [], last: null, lastAt: null, prevClose: null, source: 'none',
+      error: 'Price providers are slow to answer; try again in a minute.',
+    }));
   });
 }
 
@@ -257,8 +276,10 @@ async function refreshSeries(inst: Instrument, from: string, key: string, cached
   {
     const errors: string[] = [];
     const tries: (() => Promise<PriceSeries>)[] = [];
-    if (inst.nasdaq) tries.push(() => fromNasdaq(inst.ticker, inst.nasdaq!, from));
+    // CNBC first: from Cloud Run it answers quickly, while Nasdaq often holds the connection
+    // open until it times out (seen 21 Dec 2026). Nasdaq stays as the fallback.
     tries.push(() => fromCnbc(cnbcSymbol(inst), from));
+    if (inst.nasdaq) tries.push(() => fromNasdaq(inst.ticker, inst.nasdaq!, from));
     // yahooSymbol turns CNBC-style home listings (FSR-ZA) into Yahoo's (FSR.JO); CNBC has no JSE prices.
     if (inst.yahoo !== '') tries.push(() => fromYahoo(yahooSymbol(inst.ticker, inst.yahoo), from));
     // Last resort for home listings anywhere (Lima, Mumbai...): today's price only, no history.
@@ -394,13 +415,12 @@ export function getAnalyst(ticker: string): Promise<AnalystView> {
   return once(key, async () => {
     const cached = await cacheGet<AnalystView>(key, ANALYST_TTL_MS).catch(() => null);
     if (cached?.fresh) return cached.value;
-    // Past its time: show what we have now and fetch a new one for next time
-    // (unless it's very old, which means background refreshes aren't getting done).
-    if (cached && !tooOld(cached.fetchedAt)) {
+    // Past its time: show what we have now and fetch a new one for next time.
+    if (cached) {
       inBackground(() => once(`${key}:refresh`, () => fetchAnalyst(ticker, key, cached.value)));
       return cached.value;
     }
-    return fetchAnalyst(ticker, key, null);
+    return withDeadline(fetchAnalyst(ticker, key, null), FIRST_FETCH_DEADLINE_MS, () => emptyView(ticker, 'Nasdaq is slow to answer; try again in a minute.'));
   });
 }
 
@@ -560,11 +580,11 @@ export function getNasdaqSummary(ticker: string): Promise<NasdaqSummary | null> 
   return once(key, async () => {
     const cached = await cacheGet<NasdaqSummary | null>(key, 6 * 3_600_000).catch(() => null);
     if (cached?.fresh) return cached.value;
-    if (cached && !tooOld(cached.fetchedAt)) {
+    if (cached) {
       inBackground(() => once(`${key}:refresh`, () => fetchSummary(ticker, key, cached.value)));
       return cached.value;
     }
-    return fetchSummary(ticker, key, null);
+    return withDeadline(fetchSummary(ticker, key, null), FIRST_FETCH_DEADLINE_MS, () => null);
   });
 }
 
