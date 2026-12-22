@@ -19,7 +19,7 @@ trap 'rm -f "$envfile"' EXIT
 cat "deploy/$which.env.yaml" > "$envfile"
 q() { printf '%s: "%s"\n' "$1" "$2" >> "$envfile"; }
 if [ "$which" = private ]; then
-  q ALLOWED_EMAILS "$OWNER_EMAIL"; q AUTH_URL "$PRIVATE_URL"; q BACKUP_BUCKET "$BACKUP_BUCKET"; q SEC_USER_AGENT "Desk research ($OWNER_EMAIL)"
+  q ALLOWED_EMAILS "$OWNER_EMAIL"; q WATCHLIST_TRANSFER_EMAILS "$OWNER_EMAIL"; q AUTH_URL "$PRIVATE_URL"; q BACKUP_BUCKET "$BACKUP_BUCKET"; q SEC_USER_AGENT "Desk research ($OWNER_EMAIL)"
 else
   q SEC_USER_AGENT "Desk demo ($OWNER_EMAIL)"
 fi

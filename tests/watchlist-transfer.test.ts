@@ -80,13 +80,22 @@ describe('watchlist import and who may use it', () => {
   });
   afterEach(() => {
     delete process.env.WATCHLIST_TRANSFER_EMAILS;
+    delete process.env.DEMO_MODE;
   });
 
-  it('is open to signed-in users unless limited to named emails', () => {
-    expect(srv.canTransferWatchlists(user)).toBe(true);
+  it('is closed unless limited to named emails', () => {
+    expect(srv.canTransferWatchlists(user)).toBe(false);
+    process.env.WATCHLIST_TRANSFER_EMAILS = ' ';
+    expect(srv.canTransferWatchlists(user)).toBe(false);
     process.env.WATCHLIST_TRANSFER_EMAILS = 'Owner@Example.com, other@example.com';
     expect(srv.canTransferWatchlists(user)).toBe(true);
     expect(srv.canTransferWatchlists({ email: 'partner@example.com', name: 'P' })).toBe(false);
+  });
+
+  it('is always closed in the demo, even to a named email', () => {
+    process.env.DEMO_MODE = '1';
+    process.env.WATCHLIST_TRANSFER_EMAILS = user.email;
+    expect(srv.canTransferWatchlists(user)).toBe(false);
   });
 
   it('imports into a new list, then adds to it without duplicating, and exports it again', async () => {
