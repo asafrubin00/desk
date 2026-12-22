@@ -50,12 +50,38 @@ Give the Cloud Run runtime service account the Secret Accessor role on each.
 
 ## 6. Scheduled jobs (private Desk)
 
-Cloud Scheduler, both `POST` with header `x-backup-token: <BACKUP_TOKEN>`:
+Cloud Scheduler, all `POST` with header `x-backup-token: <BACKUP_TOKEN>`:
 
 - Hourly: `https://<private host>/api/portfolio/sync/scheduled`. The Desk also syncs when a page
   is opened and the last sync is over an hour old, and there is a "Sync now" button.
 - Nightly: `https://<private host>/api/backup/nightly`, writing to the private bucket in
   `BACKUP_BUCKET` (versioned; the runtime account needs Storage Object Creator on it).
+- Every 10 minutes while London or New York is open:
+  `https://<private host>/api/price-alerts/check`. Create it once, from the repository folder:
+
+  ```sh
+  source deploy/local.env
+  gcloud scheduler jobs create http price-alerts-check \
+    --project "$PROJECT" --location "$REGION" \
+    --schedule "*/10 8-21 * * 1-5" --time-zone "Europe/London" \
+    --uri "$PRIVATE_URL/api/price-alerts/check" --http-method POST \
+    --headers "x-backup-token=$(gcloud secrets versions access latest --secret BACKUP_TOKEN --project "$PROJECT")"
+  ```
+
+If `BACKUP_TOKEN` is rotated, update the header on every job.
+
+## 7. Price alerts on a phone (private Desk)
+
+Set on the Alerts page: a ticker, at or above / at or below, a target and a note. The first time
+the target is reached, the Desk sends a Web Push notification to every device switched on. An
+alert fires once, then shows as fired until it is re-armed or deleted.
+
+On iPhone (iOS 16.4 or later): open the Desk in Safari, Share, Add to Home Screen; open it from
+the new icon and sign in; then Alerts, Phone set-up, Turn on notifications.
+
+The Web Push key pair (VAPID) is made on first use and kept in the `settings` table
+(`webpush:vapid`), so there is no secret to set. Don't delete that row: a new pair would switch
+off every device until each is turned on again.
 
 ## Costs
 

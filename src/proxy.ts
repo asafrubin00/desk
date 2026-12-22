@@ -12,6 +12,7 @@ function demoProxy(req: NextRequest) {
     /^\/api\/(backup|widget|quick|auth|annual-report)(\/|$)/.test(pathname) ||
     pathname.startsWith('/api/portfolio/sync') ||
     pathname.startsWith('/api/watchlists/follow') ||
+    pathname.startsWith('/api/price-alerts') ||
     (pathname === '/api/portfolio/entries' && req.method !== 'GET');
   if (!blocked) return NextResponse.next();
   if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'That’s switched off in the demo.' }, { status: 403 });
@@ -27,6 +28,8 @@ const signedIn = auth((req) => {
   if (pathname === '/api/backup/nightly' && req.method === 'POST') return NextResponse.next();
   // So does the hourly Trading 212 sync, with the same token.
   if (pathname === '/api/portfolio/sync/scheduled' && req.method === 'POST') return NextResponse.next();
+  // And the price-alert check.
+  if (pathname === '/api/price-alerts/check' && req.method === 'POST') return NextResponse.next();
   // The phone widget authenticates with a personal access code (see the route).
   if (pathname === '/api/widget/performance' && req.method === 'GET') return NextResponse.next();
   // Quick add to watchlist from the phone, also by access code (watchlists scope); see that route.
@@ -44,5 +47,5 @@ export default function proxy(req: NextRequest, ev: unknown) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.svg|robots.txt).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon|manifest.webmanifest|sw.js|robots.txt).*)'],
 };

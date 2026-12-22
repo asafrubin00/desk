@@ -40,6 +40,8 @@ const nextConfig: NextConfig = {
           { key: 'Content-Security-Policy', value: CSP },
         ],
       },
+      // The notifications service worker must never be served stale.
+      { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' }] },
     ];
   },
 };

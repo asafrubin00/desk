@@ -203,6 +203,32 @@ CREATE TABLE IF NOT EXISTS widget_tokens (
   revoked_at    timestamptz
 );
 ALTER TABLE widget_tokens ADD COLUMN IF NOT EXISTS scopes text NOT NULL DEFAULT 'read';
+CREATE TABLE IF NOT EXISTS price_alerts (
+  id               text PRIMARY KEY,
+  ticker           text NOT NULL,
+  direction        text NOT NULL CHECK (direction IN ('above', 'below')),
+  target           double precision NOT NULL CHECK (target > 0),
+  note             text,
+  created_by       text NOT NULL,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  triggered_at     timestamptz,
+  triggered_price  double precision,
+  last_checked_at  timestamptz,
+  last_price       double precision,
+  currency         text,
+  last_error       text,
+  deleted_at       timestamptz
+);
+CREATE TABLE IF NOT EXISTS push_devices (
+  endpoint    text PRIMARY KEY,
+  email       text NOT NULL,
+  p256dh      text NOT NULL,
+  auth        text NOT NULL,
+  label       text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  last_ok_at  timestamptz
+);
+CREATE INDEX IF NOT EXISTS price_alerts_watching ON price_alerts (ticker) WHERE triggered_at IS NULL AND deleted_at IS NULL;
 CREATE OR REPLACE FUNCTION forbid_change() RETURNS trigger AS $$
 BEGIN
   RAISE EXCEPTION '% is append-only; % is not permitted', TG_TABLE_NAME, TG_OP;
