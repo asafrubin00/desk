@@ -186,6 +186,43 @@ describe('the demo and the check route', () => {
   });
 });
 
+describe('the price an alert is checked against', () => {
+  const withFetch = async <T>(reply: (host: string) => Response, fn: () => Promise<T>) => {
+    const real = globalThis.fetch;
+    const asked: string[] = [];
+    globalThis.fetch = (async (u: string) => {
+      const host = new URL(String(u)).host;
+      asked.push(host);
+      return reply(host);
+    }) as typeof fetch;
+    try {
+      return { out: await fn(), asked };
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  /** A price the dashboards saved earlier, long past its refresh time. */
+  const savePrice = async (ticker: string, price: number) => {
+    const { cacheSet } = await import('@/lib/server/db');
+    const from = new Date(Date.now() - 40 * 86_400_000).toISOString().slice(0, 10);
+    const at = new Date().toISOString();
+    await cacheSet(`mkt:v2:${ticker}:${from}`, { symbol: ticker, points: [{ date: at.slice(0, 10), close: price }], last: price, lastAt: at, prevClose: null, source: 'CNBC' });
+  };
+
+  it('is never a saved price, even when every live source refuses', async () => {
+    const { checkPriceAlerts, createPriceAlert, listPriceAlerts } = await import('@/lib/server/price-alerts');
+    const me = { email: 'saved@example.com', name: 'S' };
+    await savePrice('KO', 300);
+    await createPriceAlert(me, { ticker: 'KO', direction: 'above', target: 200 }, anyPrice);
+    const sent: string[] = [];
+    await withFetch(() => new Response('', { status: 403 }), () => checkPriceAlerts({ push: async (to) => void sent.push(to) }));
+    expect(sent).toEqual([]);
+    const [a] = await listPriceAlerts(me.email);
+    expect(a.triggered_at).toBeNull();
+    expect(a.last_error).toMatch(/No price is available for KO/);
+  });
+});
+
 describe('phone notifications', () => {
   const sub = (end: string) => ({ endpoint: `https://push.example/${end}`, keys: { p256dh: 'BPtestkey-0123456789', auth: 'auth-01234' } });
 
