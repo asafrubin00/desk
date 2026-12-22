@@ -257,7 +257,7 @@ export function Playground({ initial, me, names, plan }: { initial: Sketch[]; me
               {isOwner && (
                 <div className="inline-flex rounded-full border border-rule p-0.5 text-xs" role="tablist" aria-label="Who can see it">
                   {(['private', 'shared'] as const).map((v) => (
-                    <button key={v} role="tab" aria-selected={open.visibility === v} onClick={() => open.visibility !== v && setVisibility(v)} className={`px-3 py-1 rounded-full capitalize ${open.visibility === v ? 'bg-ink text-paper' : 'text-ink-2 hover:text-ink'}`} title={v === 'shared' ? 'Royi and Benny can see and edit it' : 'Only you can see it'}>
+                    <button key={v} role="tab" aria-selected={open.visibility === v} onClick={() => open.visibility !== v && setVisibility(v)} className={`px-3 py-1 rounded-full capitalize ${open.visibility === v ? 'bg-ink text-paper' : 'text-ink-2 hover:text-ink'}`} title={v === 'shared' ? 'Everyone who can sign in can see and edit it' : 'Only you can see it'}>
                       {v}
                     </button>
                   ))}

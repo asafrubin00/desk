@@ -5,7 +5,7 @@ import 'server-only';
 // - Everyone starts from the same sample data; the first change a visitor makes gives them
 //   their own copy for a day (see the sandbox code in db.ts).
 // - AI features share a small daily allowance, so the demo can't run up a bill.
-// - Things that only make sense for the owner (broker sync, backups, the phone widget, the
+// - Things that only make sense for the owner (broker sync, backups, the phone widget, price alerts, the
 //   browser extension, annual-report uploads) are switched off; see proxy.ts.
 
 import Anthropic from '@anthropic-ai/sdk';

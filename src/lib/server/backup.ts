@@ -1,7 +1,7 @@
 import 'server-only';
 
 // Backups: a complete export of everything we enter (transactions, companies,
-// watchlists, settings, assessments, versions, sign-offs, audit log, alert history). Prices are not
+// watchlists, settings, assessments, versions, sign-offs, audit log, alert history, price alerts). Prices are not
 // included: they are re-fetched from the market.
 //
 // Two routes out:
@@ -11,7 +11,7 @@ import 'server-only';
 
 import { q } from './db';
 
-const TABLES = ['ledger', 'companies', 'watchlists', 'settings', 'assessments', 'assessment_versions', 'signoffs', 'audit_log', 'alerts'] as const;
+const TABLES = ['ledger', 'companies', 'watchlists', 'settings', 'assessments', 'assessment_versions', 'signoffs', 'audit_log', 'alerts', 'price_alerts'] as const;
 
 export async function exportAll() {
   const out: Record<string, unknown[]> = {};

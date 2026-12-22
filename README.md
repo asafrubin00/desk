@@ -12,6 +12,7 @@ you change is yours alone and disappears after a day.
   dividends and cash, performance against the S&P 500 (time-weighted, in the account's own
   currency), alerts, upcoming results, and written notes on each holding: why it's owned, the sell
   trigger, what to watch.
+- **Price alerts**: a notification on your phone when a price reaches your target (private Desk only).
 - **Companies**: everything held, assessed or watched, with live prices, analyst consensus,
   results dates, watchlists, a results calendar, a heatmap and side-by-side comparison.
 - **Company pages**: financials from SEC filings (or an uploaded annual report), a statements
