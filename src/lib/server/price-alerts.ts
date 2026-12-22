@@ -11,7 +11,7 @@ import { canonTicker, countryOf } from '../ticker';
 import { audit, q } from './db';
 import { demoMode } from './demo';
 import { getListingQuote } from './market';
-import { getQuote, isStale } from './price';
+import { isStale } from './price';
 import { sendPush, type Push } from './push';
 import type { User } from './session';
 
@@ -59,19 +59,14 @@ export interface AlertQuote {
 }
 
 /**
- * Current price for an alert. Asks the live quote feed first, for US tickers and home-market
- * listings (VUSA-GB, RHM-DE) alike: the dashboards' price feed may answer with an older saved
- * price while it refreshes, which must not set off an alert.
+ * Current price for an alert, always asked for live (CNBC, then Yahoo), for US tickers and
+ * home-market listings (RHM-DE) alike. The dashboards' price feed is deliberately not used, even
+ * as a fallback: it may answer with an older saved price, which must not set off an alert. With no
+ * live price the alert keeps watching and the next check tries again.
  */
 export async function alertQuote(ticker: string): Promise<AlertQuote> {
-  const l = await getListingQuote(ticker).catch((e: Error) => {
-    if (countryOf(ticker)) throw e;
-    return null;
-  });
-  if (l) return { price: l.price, currency: l.currency, problem: isStale(l.lastDate ? `${l.lastDate}T23:59:59.000Z` : null) };
-  const qt = await getQuote(ticker);
-  if (qt.price == null) return { price: null, currency: qt.currency, problem: qt.error ?? 'No price available.' };
-  return { price: qt.price, currency: qt.currency, problem: qt.stale ? qt.staleReason ?? 'Price is out of date.' : null };
+  const l = await getListingQuote(ticker);
+  return { price: l.price, currency: l.currency, problem: isStale(l.lastDate ? `${l.lastDate}T23:59:59.000Z` : null) };
 }
 
 /** The longest adding an alert waits for a price. */
