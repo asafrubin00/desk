@@ -345,6 +345,10 @@ export async function getSeries(inst: Instrument, from: string): Promise<PriceSe
   return s;
 }
 
+/** Series no provider had, so pages don't ask every provider again each time they load. */
+const noPrices = new Map<string, { at: number; value: PriceSeries }>();
+const NO_PRICES_RETRY_MS = 2 * 60_000;
+
 function readSeries(inst: Instrument, from: string, key: string): Promise<PriceSeries> {
   return once(key, async () => {
     const cached = await cacheGet<PriceSeries>(key, PRICE_TTL_MS).catch(() => null);
@@ -354,6 +358,15 @@ function readSeries(inst: Instrument, from: string, key: string): Promise<PriceS
     if (cached) {
       void refresh(inst, from, key, cached.value);
       return cached.value;
+    }
+    // Nobody had it last time (delisted, say): show that at once, and look again in the background.
+    const none = noPrices.get(key);
+    if (none) {
+      if (Date.now() - none.at > NO_PRICES_RETRY_MS) {
+        noPrices.set(key, { ...none, at: Date.now() });
+        inBackground(() => refresh(inst, from, key));
+      }
+      return { ...none.value };
     }
     return withDeadline(refresh(inst, from, key), FIRST_FETCH_DEADLINE_MS, () => ({
       symbol: inst.ticker, points: [], last: null, lastAt: null, prevClose: null, source: 'none',
@@ -377,6 +390,7 @@ async function refreshSeries(inst: Instrument, from: string, key: string, saved?
     for (const t of tries) {
       try {
         const s = keepOlder(await slot(t), saved);
+        noPrices.delete(key);
         await cacheSet(key, s).catch(() => {});
         return s;
       } catch (e) {
@@ -384,7 +398,10 @@ async function refreshSeries(inst: Instrument, from: string, key: string, saved?
       }
     }
     if (saved) return { ...saved, error: `Couldn’t refresh (${errors.join('; ')}); showing saved prices.` };
-    return { symbol: inst.ticker, points: [], last: null, lastAt: null, prevClose: null, source: 'none', error: errors.join('; ') || 'No provider' };
+    const none: PriceSeries = { symbol: inst.ticker, points: [], last: null, lastAt: null, prevClose: null, source: 'none', error: errors.join('; ') || 'No provider' };
+    if (noPrices.size > 1000) noPrices.clear();
+    noPrices.set(key, { at: Date.now(), value: none });
+    return { ...none };
   }
 }
 
