@@ -11,6 +11,7 @@ describe('CNBC symbols', () => {
     expect(cnbcSymbol({ ticker: 'BRK.B', yahoo: 'BRK-B' })).toBe('BRK.B');
     expect(cnbcSymbol({ ticker: 'GALD', yahoo: 'GALD.SW' })).toBe('GALD-CH');
     expect(cnbcSymbol({ ticker: '^GSPC', cnbc: '.SPX' })).toBe('.SPX');
+    expect(cnbcSymbol({ ticker: '0700-HK' })).toBe('700-HK');
   });
 });
 

@@ -25,6 +25,8 @@ export interface PriceSeries {
   prevClose: number | null; // previous day's close, for "today" change
   source: string;
   error?: string | null;
+  /** A long-history source has filled this in as far back as it goes (see withOlder in server/market.ts). */
+  full?: boolean;
 }
 
 export interface Position {
@@ -317,7 +319,9 @@ export function benchmarkPath(series: PriceSeries | undefined, from: string, to:
   const prior = series.points.filter((p) => p.date < from).at(-1) ?? series.points.find((p) => p.date >= from);
   if (!prior) return { ret: null, path: [] };
   const base = prior.close;
+  // Prices that start well after `from` would compare two different periods, so no return is given.
+  const covers = Date.parse(prior.date) - Date.parse(from) <= 7 * 86_400_000;
   const path = series.points.filter((p) => p.date >= prior.date && p.date <= to).map((p) => ({ date: p.date, ret: p.close / base - 1 }));
   const last = closeOn(series, to);
-  return { ret: last ? last / base - 1 : null, path };
+  return { ret: last && covers ? last / base - 1 : null, path };
 }

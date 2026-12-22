@@ -73,8 +73,9 @@ const Toggle = ({ on, set, children }: { on: boolean; set: (v: boolean) => void;
 
 const fileName = (name: string) => `watchlist-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'export'}.json`;
 
-export function ExportDialog({ list, onClose }: { list: Watchlist; onClose: () => void }) {
-  const [file, setFile] = useState<TransferFile | null>(null);
+/** `names`: company names as the page shows them, for companies saved without one. */
+export function ExportDialog({ list, names, onClose }: { list: Watchlist; names: Map<string, string>; onClose: () => void }) {
+  const [saved, setSaved] = useState<TransferFile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set(list.tickers));
   const [notes, setNotes] = useState(true);
@@ -87,7 +88,7 @@ export function ExportDialog({ list, onClose }: { list: Watchlist; onClose: () =
         const j = await r.json().catch(() => ({}));
         if (!live) return;
         if (!r.ok) setError(j.error ?? 'Could not prepare the export.');
-        else setFile(j as TransferFile);
+        else setSaved(j as TransferFile);
       })
       .catch(() => live && setError('Could not prepare the export.'));
     return () => {
@@ -95,6 +96,7 @@ export function ExportDialog({ list, onClose }: { list: Watchlist; onClose: () =
     };
   }, [list.id]);
 
+  const file = useMemo(() => (saved ? { ...saved, items: saved.items.map((i) => ({ ...i, name: i.name ?? names.get(i.ticker) })) } : null), [saved, names]);
   const text = useMemo(() => (file ? JSON.stringify(narrowExport(file, { tickers: [...picked], notes, tags }), null, 2) : ''), [file, picked, notes, tags]);
   const withNotes = file?.items.filter((i) => i.note).length ?? 0;
   const none = picked.size === 0;

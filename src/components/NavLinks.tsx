@@ -21,7 +21,7 @@ export function NavLinks({ demo }: { demo?: boolean }) {
   const path = usePathname();
   const LINKS = linksFor(demo);
   return (
-    <nav className="hidden lg:flex items-center gap-1 text-sm min-w-0">
+    <nav className="hidden xl:flex items-center gap-1 text-sm min-w-0">
       {LINKS.map((l) => (
         <Link
           key={l.href}
@@ -55,7 +55,7 @@ export function MobileMenu({ email, account, demo }: { email: string; account: R
   }, [open]);
   const current = LINKS.find((l) => l.match(path))?.label ?? (path.startsWith('/security') ? 'Security' : path.startsWith('/widget') ? 'Phone widget' : '');
   return (
-    <div className="lg:hidden ml-auto flex items-center gap-3">
+    <div className="xl:hidden ml-auto flex items-center gap-3">
       <span className="text-sm text-ink">{current}</span>
       <button
         onClick={() => setOpen((o) => !o)}

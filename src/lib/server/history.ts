@@ -11,7 +11,7 @@ import type { Series } from '../calc/backtest';
 import { COUNTRY_INFO, countryOf } from '../ticker';
 import { cacheGet, cacheSet } from './db';
 import { fetchWithRetry } from './http';
-import { getSeries, yahooSymbol } from './market';
+import { getLongSeries, isOutOfDate, reachesBack, yahooSymbol } from './market';
 
 export const HISTORY_FROM = '2016-01-01';
 const TTL = 12 * 3_600_000;
@@ -69,11 +69,19 @@ async function yahooTr(ticker: string): Promise<{ dates: string[]; v: number[]; 
   return null;
 }
 
-async function nasdaqDividends(ticker: string): Promise<Map<string, number> | null> {
-  for (const cls of ['stocks', 'etf']) {
-    const res = await fetchWithRetry(`https://api.nasdaq.com/api/quote/${encodeURIComponent(ticker)}/dividends?assetclass=${cls}`, { provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 1, timeoutMs: 12_000 }).catch(() => null);
-    const rows = ((await res?.json().catch(() => null))?.data?.dividends?.rows ?? []) as { exOrEffDate?: string; amount?: string; type?: string }[];
-    if (!rows.length) continue;
+/** Dividends by ex-date; null when Nasdaq has none for it, undefined when it didn't answer. */
+async function nasdaqDividends(ticker: string): Promise<Map<string, number> | null | undefined> {
+  type Row = { exOrEffDate?: string; amount?: string; type?: string };
+  const answers = await Promise.all(
+    ['stocks', 'etf'].map((cls) =>
+      fetchWithRetry(`https://api.nasdaq.com/api/quote/${encodeURIComponent(ticker)}/dividends?assetclass=${cls}`, { provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 1, timeoutMs: 6_000 })
+        .then((r) => (r.ok ? r.json() : undefined))
+        .then((j): Row[] | undefined => (j && typeof j === 'object' ? (j.data?.dividends?.rows ?? []) : undefined))
+        .catch(() => undefined),
+    ),
+  );
+  for (const rows of answers) {
+    if (!rows?.length) continue;
     const m = new Map<string, number>();
     for (const r of rows) {
       const d = r.exOrEffDate?.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -82,7 +90,7 @@ async function nasdaqDividends(ticker: string): Promise<Map<string, number> | nu
     }
     return m;
   }
-  return null;
+  return answers.every((a) => a) ? null : undefined;
 }
 
 /** Price series plus reinvested dividends (paid on the ex-date) as an index. */
@@ -153,12 +161,14 @@ function toUsd(s: { dates: string[]; v: number[] }, fx: Series | null): { dates:
 }
 
 export async function trHistory(ticker: string): Promise<History> {
-  const key = `trh:v1:${ticker}`;
+  const key = `trh:v2:${ticker}`;
   const hit = await cacheGet<History>(key, TTL).catch(() => null);
   if (hit?.fresh) return hit.value;
   const cc = countryOf(ticker);
   let raw: { dates: string[]; v: number[]; currency: string } | null = null;
   let dividends = true;
+  // Only a complete answer is kept for hours; a short or stale one is tried again next time.
+  let complete = true;
   let source = 'Yahoo Finance (dividends reinvested)';
   try {
     raw = await yahooTr(ticker);
@@ -166,10 +176,11 @@ export async function trHistory(ticker: string): Promise<History> {
     raw = null;
   }
   if (!raw) {
-    const s = await getSeries({ ticker, nasdaq: cc ? null : 'stocks' }, HISTORY_FROM).catch(() => null);
+    const s = await getLongSeries({ ticker, nasdaq: cc ? null : 'stocks' }, HISTORY_FROM).catch(() => null);
     if (s?.points.length) {
       const divs = cc ? null : await nasdaqDividends(ticker).catch(() => null);
       dividends = !!divs;
+      complete = divs !== undefined && reachesBack(s, HISTORY_FROM) && !isOutOfDate(s);
       source = divs ? `${s.source} with Nasdaq dividends reinvested` : `${s.source} (price only, dividends not included)`;
       raw = { ...(divs ? withDividends(s.points, divs) : { dates: s.points.map((p) => p.date), v: s.points.map((p) => p.close) }), currency: cc ? (COUNTRY_INFO[cc]?.[1] ?? 'USD') : 'USD' };
     }
@@ -184,7 +195,7 @@ export async function trHistory(ticker: string): Promise<History> {
   // Rebase to 100 on the first day: only the shape matters, and it keeps the payload small.
   const b = usd.v[0];
   const out: History = { ticker, dates: usd.dates, v: usd.v.map((x) => r4((x / b) * 100)), currency: u.ccy, dividends, source };
-  await cacheSet(key, out).catch(() => {});
+  if (complete) await cacheSet(key, out).catch(() => {});
   return out;
 }
 

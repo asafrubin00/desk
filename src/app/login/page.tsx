@@ -19,7 +19,8 @@ export default async function Login({ searchParams }: PageProps<'/login'>) {
         <form
           action={async () => {
             'use server';
-            await signIn('google', { redirectTo: '/' });
+            // After a refusal, Google asks which account to use instead of reusing the refused one.
+            await signIn('google', { redirectTo: '/' }, error ? { prompt: 'select_account' } : undefined);
           }}
         >
           <button className="w-full bg-ink text-paper rounded px-4 py-2.5 text-sm font-medium hover:opacity-90">Sign in with Google</button>

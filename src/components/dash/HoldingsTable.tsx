@@ -103,9 +103,9 @@ export function HoldingsTable({ holdings, total, currency, editable }: { holding
                       <td className="px-3 py-2.5 w-44">
                         <div className="flex items-center justify-between text-xs mb-1">
                           <span className="num text-ink">{pct0(h.weight)}</span>
-                          <span className="text-muted">target {pct0(h.target)}</span>
+                          <span className="text-muted">{h.target > 0 ? `target ${pct0(h.target)}` : 'no target'}</span>
                         </div>
-                        <TargetBar value={h.weight ?? 0} target={h.target} max={h.target * 2} />
+                        {h.target > 0 && <TargetBar value={h.weight ?? 0} target={h.target} max={h.target * 2} />}
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         {h.earnings ? (
@@ -127,7 +127,7 @@ export function HoldingsTable({ holdings, total, currency, editable }: { holding
                               <SourceLink href={analystUrl(h.ticker)} title="Open the ratings on Nasdaq.com">{h.analyst.consensus}</SourceLink>
                             </div>
                             <div className="text-xs text-muted" title="Average 12-month analyst price target">
-                              target {money(h.analyst.target, 'USD')} ({pctS(upside, 0)})
+                              {h.analyst.target ? <>target {money(h.analyst.target, 'USD')} ({pctS(upside, 0)})</> : 'no price target'}
                             </div>
                           </>
                         ) : (
@@ -325,9 +325,9 @@ function HoldingCard({ h, currency }: { h: HoldingView; currency: string }) {
       <div className="mt-4 max-w-sm">
         <div className="flex items-center justify-between text-xs mb-1">
           <span className="text-ink num">Weight {pct0(h.weight)}</span>
-          <span className="text-muted">target {pct0(h.target)}</span>
+          <span className="text-muted">{h.target > 0 ? `target ${pct0(h.target)}` : 'no target'}</span>
         </div>
-        <TargetBar value={h.weight ?? 0} target={h.target} max={h.target * 2} />
+        {h.target > 0 && <TargetBar value={h.weight ?? 0} target={h.target} max={h.target * 2} />}
       </div>
 
       <div className="grid sm:grid-cols-2 gap-5 mt-5 text-sm">
