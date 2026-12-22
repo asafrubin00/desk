@@ -69,3 +69,17 @@ describe('benchmarkPath', () => {
     expect(benchmarkPath(b, '2024-12-20', '2024-12-24').ret).toBeCloseTo(0.1);
   });
 });
+
+describe('a ticker no provider has', () => {
+  it('is not looked up again on every page load', async () => {
+    let calls = 0;
+    vi.stubGlobal('fetch', async () => (calls++, new Response('', { status: 404 })));
+    const first = await getSeries({ ticker: 'GONE', nasdaq: 'stocks' }, '2024-01-01');
+    expect(first.error).toBeTruthy();
+    const after = calls;
+    expect(after).toBeGreaterThan(0);
+    const again = await getSeries({ ticker: 'GONE', nasdaq: 'stocks' }, '2024-01-01');
+    expect(again).toEqual(first);
+    expect(calls).toBe(after);
+  });
+});
