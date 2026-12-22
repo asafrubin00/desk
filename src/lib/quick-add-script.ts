@@ -50,6 +50,17 @@ async function ask(title, message, value) {
   return i < 0 ? null : a.textFieldValue(0).trim();
 }
 
+async function askName() {
+  const a = new Alert();
+  a.title = "New list";
+  a.message = "A list with the same name is used if there is one.";
+  a.addTextField("List name", "");
+  a.addAction("Create and add");
+  a.addCancelAction("Cancel");
+  const i = await a.presentAlert();
+  return i < 0 ? null : a.textFieldValue(0).trim().slice(0, 60);
+}
+
 // A tiny home-screen widget: tap it to run this script.
 if (config.runsInWidget) {
   const w = new ListWidget();
@@ -103,18 +114,30 @@ try {
       missed.push(desk.name);
     }
   }
-  if (!lists.length) throw new Error(missed.length ? "Could not reach " + missed.join(" or ") + "." : "There are no watchlists on the Desk yet. Make one there first.");
-  const li = lists.length === 1 ? 0 : await choose("Add " + company.ticker + " to…", missed.length ? "Not reachable just now: " + missed.join(", ") : null, lists.map((l) => (l.first ? "★ " : "") + (many ? l.desk.name + " · " : "") + l.name + "  (" + l.count + ")"));
+  // Then "New list…" on each Desk that answered.
+  const reached = DESKS.filter((d) => !missed.includes(d.name));
+  if (!reached.length) throw new Error("Could not reach " + missed.join(" or ") + ".");
+  const news = reached.map((d) => ({ desk: d, isNew: true }));
+  const options = lists.concat(news);
+  const li = !lists.length && news.length === 1 ? 0 : await choose("Add " + company.ticker + " to…", missed.length ? "Not reachable just now: " + missed.join(", ") : null, options.map((l) => l.isNew ? "＋ New list" + (many ? " on " + l.desk.name : "") + "…" : (l.first ? "★ " : "") + (many ? l.desk.name + " · " : "") + l.name + "  (" + l.count + ")"));
   if (li === null) { Script.complete(); return; }
-  const list = lists[li];
+  const list = options[li];
 
-  let tag = null;
-  if (list.tags.length) {
-    const ti = await choose("Tag it?", list.name, ["No tag"].concat(list.tags), "No tag");
-    if (ti !== null && ti > 0) tag = list.tags[ti - 1];
+  let body;
+  if (list.isNew) {
+    const name = await askName();
+    if (!name) { Script.complete(); return; }
+    body = { ticker: company.ticker, newList: name };
+  } else {
+    let tag = null;
+    if (list.tags.length) {
+      const ti = await choose("Tag it?", list.name, ["No tag"].concat(list.tags), "No tag");
+      if (ti !== null && ti > 0) tag = list.tags[ti - 1];
+    }
+    body = { ticker: company.ticker, watchlistId: list.id, tag: tag };
   }
 
-  const res = await call(list.desk, "POST", "", { ticker: company.ticker, watchlistId: list.id, tag: tag });
+  const res = await call(list.desk, "POST", "", body);
   if (config.runsWithSiri) Speech.speak(res.message);
   const n = new Notification();
   n.title = res.added ? "Added to watchlist" : "Already on the list";
@@ -146,7 +169,8 @@ export function quickAddScript(code: string, origin: string, opts: { name?: stri
 
 /** Reads the address and access code out of a quick-add script made by any Desk. */
 export function readQuickAddScript(text: string): { origin: string; code: string; name: string | null } | null {
-  const code = text.match(/const CODE = "(dsk_[^"]+)"/)?.[1];
+  // Any Desk's code: each Desk has its own prefix.
+  const code = text.match(/const CODE = "([A-Za-z]{2,5}_[A-Za-z0-9_-]{20,64})"/)?.[1];
   const origin = text.match(/const ORIGIN = "(https:\/\/[^"\s]+)"/)?.[1];
   if (!code || !origin) return null;
   return { code, origin, name: text.match(/const NAME = "([^"]*)"/)?.[1] ?? null };

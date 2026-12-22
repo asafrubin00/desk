@@ -183,6 +183,16 @@ CREATE TABLE IF NOT EXISTS watchlist_item_tags (
   name          text NOT NULL,
   PRIMARY KEY (watchlist_id, ticker, name)
 );
+CREATE TABLE IF NOT EXISTS watchlist_follows (
+  watchlist_id    text PRIMARY KEY,
+  url             text NOT NULL,
+  code            text NOT NULL,
+  created_by      text NOT NULL,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  last_synced_at  timestamptz,
+  last_tried_at   timestamptz,
+  last_error      text
+);
 CREATE TABLE IF NOT EXISTS widget_tokens (
   id            text PRIMARY KEY,
   token_hash    text NOT NULL UNIQUE,

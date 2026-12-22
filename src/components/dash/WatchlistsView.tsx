@@ -17,7 +17,8 @@ import { ColumnsMenu } from './watchlist/ColumnsMenu';
 import { HeaderMenu, isActive, passes, TagCell, TagFilter, type Filter, type Filters } from './watchlist/filters';
 import { WatchPerformance } from './watchlist/WatchPerformance';
 import { WatchHeatmap } from './watchlist/WatchHeatmap';
-import { ExportDialog, ImportDialog } from './watchlist/TransferDialog';
+import { ExportDialog, FollowDialog, ImportDialog } from './watchlist/TransferDialog';
+import type { Follow } from '@/lib/server/watchlist-follow';
 
 type View = 'table' | 'performance' | 'heatmap';
 type Density = 'compact' | 'comfortable';
@@ -26,8 +27,23 @@ function savePref(key: string, value: unknown) {
   void fetch('/api/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, value }) }).catch(() => {});
 }
 
-/** `transfer`: show Export and Import (the server decides who may; see canTransferWatchlists). */
-export function WatchlistsView({ rows, watchlists, prefs = {}, transfer = false }: { rows: CompanyRow[]; watchlists: Watchlist[]; prefs?: Record<string, unknown>; transfer?: boolean }) {
+/**
+ * `transfer`: show Export and Import (the server decides who may; see canTransferWatchlists).
+ * `follows`: lists that follow another Desk's list; given only when following is allowed (see canFollow).
+ */
+export function WatchlistsView({
+  rows,
+  watchlists,
+  prefs = {},
+  transfer = false,
+  follows,
+}: {
+  rows: CompanyRow[];
+  watchlists: Watchlist[];
+  prefs?: Record<string, unknown>;
+  transfer?: boolean;
+  follows?: Follow[];
+}) {
   // Column choices saved before tags existed (plain arrays) get the Tags column after Company.
   const [cols, setCols] = useState<Record<string, string[]>>(() =>
     Object.fromEntries(
@@ -80,6 +96,16 @@ export function WatchlistsView({ rows, watchlists, prefs = {}, transfer = false 
   const [menu, setMenu] = useState<{ row: CompanyRow; list: Watchlist; x: number; y: number } | null>(null);
   const [exporting, setExporting] = useState<Watchlist | null>(null);
   const [importing, setImporting] = useState(false);
+  const [following, setFollowing] = useState(false);
+  const followCall = async (method: 'PATCH' | 'DELETE', id: string) => {
+    const r = await fetch(method === 'DELETE' ? `/api/watchlists/follow?id=${encodeURIComponent(id)}` : '/api/watchlists/follow', {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: method === 'PATCH' ? JSON.stringify({ id }) : undefined,
+    });
+    if (!r.ok) toast('Could not reach the Desk just now.');
+    router.refresh();
+  };
 
   async function member(t: string, body: { id: string; on: boolean } | { name: string }) {
     const r = await call('/api/watchlists/membership', 'POST', { ticker: t, ...body });
@@ -158,6 +184,11 @@ export function WatchlistsView({ rows, watchlists, prefs = {}, transfer = false 
         {transfer && (
           <button onClick={() => setImporting(true)} disabled={busy} className="px-3 py-1.5 rounded border border-rule-strong text-sm text-ink-2 hover:text-ink disabled:opacity-50">
             Import watchlist
+          </button>
+        )}
+        {follows && (
+          <button onClick={() => setFollowing(true)} disabled={busy} className="px-3 py-1.5 rounded border border-rule-strong text-sm text-ink-2 hover:text-ink disabled:opacity-50">
+            Follow a list
           </button>
         )}
         {watchlists.length > 0 && (
@@ -243,6 +274,21 @@ export function WatchlistsView({ rows, watchlists, prefs = {}, transfer = false 
                   </span>
                 )}
                 {!isOpen && <span className="text-xs text-ink-2 truncate max-w-[40ch]">{items.map((r) => r.ticker).join(' · ')}</span>}
+                {(() => {
+                  const f = follows?.find((x) => x.watchlistId === w.id);
+                  if (!f) return null;
+                  return (
+                    <span className="flex items-center gap-2 text-xs">
+                      <span className={`px-1.5 py-0.5 rounded ${f.lastError ? 'bg-caution-bg text-caution' : 'bg-accent-soft text-accent'}`} title={f.lastError ?? 'Changes made here are replaced at the next sync.'}>
+                        Follows {f.host}
+                        {f.lastSyncedAt ? ` · ${new Date(f.lastSyncedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+                        {f.lastError ? ' · not updating' : ''}
+                      </span>
+                      <button onClick={() => void followCall('PATCH', w.id)} className="text-link">Sync now</button>
+                      <button onClick={() => void followCall('DELETE', w.id)} className="text-muted hover:text-ink">Stop following</button>
+                    </span>
+                  );
+                })()}
                 <span className="ml-auto flex items-center gap-3 text-xs">
                   <Link href={`/companies?list=${w.id}`} className="text-link">Open in Companies table</Link>
                   <button onClick={() => void copyText(`${location.origin}/w/${w.slug}`, `Link to “${w.name}” copied. Anyone on the Desk can open it.`)} className="text-link">
@@ -413,6 +459,16 @@ export function WatchlistsView({ rows, watchlists, prefs = {}, transfer = false 
         })}
       </div>
       {exporting && <ExportDialog list={exporting} onClose={() => setExporting(null)} />}
+      {following && (
+        <FollowDialog
+          onClose={() => setFollowing(false)}
+          onDone={(id) => {
+            setFollowing(false);
+            setOpen((o) => (o.includes(id) ? o : [...o, id]));
+            router.refresh();
+          }}
+        />
+      )}
       {importing && (
         <ImportDialog
           watchlists={watchlists}

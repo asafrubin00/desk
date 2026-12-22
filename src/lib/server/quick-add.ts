@@ -8,6 +8,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { canonTicker } from '../ticker';
 import { AI_MODEL, aiConfigured } from './ai';
+import { listFollows } from './watchlist-follow';
 import { addWatchlistTag, createWatchlist, listWatchlists, setItemTags, setWatchlistMember } from './companies';
 import { audit } from './db';
 import { getPrefs, setPref } from './prefs';
@@ -106,7 +107,9 @@ export async function quickSearch(raw: string): Promise<{ query: string; results
 }
 
 export async function quickLists(email: string) {
-  const [lists, prefs] = await Promise.all([listWatchlists(), getPrefs(email, 'quick:')]);
+  const [all, prefs, follows] = await Promise.all([listWatchlists(), getPrefs(email, 'quick:'), listFollows()]);
+  // A followed list is a copy of another Desk's list: add to that one instead.
+  const lists = all.filter((w) => !follows.some((f) => f.watchlistId === w.id));
   const last = typeof prefs['quick:last'] === 'string' ? (prefs['quick:last'] as string) : null;
   const out = lists.map((w) => ({ id: w.id, name: w.name, count: w.tickers.length, tags: w.tagDefs.map((d) => d.name) }));
   // The list used last comes first.
@@ -120,8 +123,14 @@ export async function quickAdd(
   input: { ticker: string; watchlistId?: string | null; newList?: string | null; tag?: string | null },
 ): Promise<{ message: string; added: boolean; watchlistId: string }> {
   const user = { email, name: email.split('@')[0] };
-  const lists = await listWatchlists();
+  const follows = await listFollows();
+  const followed = (id: string) => follows.some((f) => f.watchlistId === id);
+  const all = await listWatchlists();
+  const lists = all.filter((w) => !followed(w.id));
   const newName = input.newList?.trim().slice(0, 60);
+  // A second list with a followed list's name would be easy to confuse with it.
+  if (newName && all.some((w) => followed(w.id) && w.name.toLowerCase() === newName.toLowerCase()) && !lists.some((w) => w.name.toLowerCase() === newName.toLowerCase()))
+    throw new Error(`“${newName}” follows another Desk’s list, so add to that one, or choose another name.`);
   let list = newName ? lists.find((w) => w.name.toLowerCase() === newName.toLowerCase()) : lists.find((w) => w.id === input.watchlistId);
   let created = false;
   if (!list && newName) {

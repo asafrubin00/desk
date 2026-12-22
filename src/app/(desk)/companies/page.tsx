@@ -5,6 +5,7 @@ import { companyTable } from '@/lib/server/companies';
 import { requireUser } from '@/lib/server/session';
 import { getPrefs } from '@/lib/server/prefs';
 import { canTransferWatchlists } from '@/lib/server/watchlist-transfer';
+import { canFollow, listFollows, syncDueFollows } from '@/lib/server/watchlist-follow';
 import { CompaniesTable } from '@/components/dash/CompaniesTable';
 import { Heatmap } from '@/components/heatmap/Heatmap';
 import { WatchlistsView } from '@/components/dash/WatchlistsView';
@@ -32,11 +33,14 @@ export default async function CompaniesPage({ searchParams }: PageProps<'/compan
       </Shell>
     );
   }
+  // Followed lists catch up first (waiting a few seconds at most).
+  const follow = tab === 'watchlists' && canFollow(user);
+  if (follow) await syncDueFollows();
   const { rows, watchlists } = await companyTable();
   if (tab === 'watchlists')
     return (
       <Shell tab={tab}>
-        <WatchlistsView rows={rows} watchlists={watchlists} prefs={await getPrefs(user.email, 'wl:')} transfer={canTransferWatchlists(user)} />
+        <WatchlistsView rows={rows} watchlists={watchlists} prefs={await getPrefs(user.email, 'wl:')} transfer={canTransferWatchlists(user)} follows={follow ? await listFollows() : undefined} />
       </Shell>
     );
 
