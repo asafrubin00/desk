@@ -11,6 +11,7 @@ function demoProxy(req: NextRequest) {
     /^\/(widget|security|quick|login)(\/|$)/.test(pathname) ||
     /^\/api\/(backup|widget|quick|auth|annual-report)(\/|$)/.test(pathname) ||
     pathname.startsWith('/api/portfolio/sync') ||
+    pathname.startsWith('/api/watchlists/follow') ||
     (pathname === '/api/portfolio/entries' && req.method !== 'GET');
   if (!blocked) return NextResponse.next();
   if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'That’s switched off in the demo.' }, { status: 403 });

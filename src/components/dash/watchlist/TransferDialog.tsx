@@ -257,3 +257,45 @@ export function ImportDialog({ watchlists, onClose, onDone }: { watchlists: Watc
     </Modal>
   );
 }
+
+/** Follow a list from another Desk by pasting its list link (see lib/server/watchlist-follow.ts). */
+export function FollowDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
+  const [link, setLink] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fetch('/api/watchlists/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ link }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ?? 'Could not follow that list.');
+      toast(`Following “${j.name}”.`);
+      onDone(j.id);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="Follow a list"
+      onClose={onClose}
+      footer={
+        <>
+          <button className={btn} onClick={onClose}>Cancel</button>
+          <button className={primary} disabled={busy || !link.trim()} onClick={() => void go()}>
+            {busy ? 'Following…' : 'Follow'}
+          </button>
+        </>
+      }
+    >
+      <p>
+        Paste a list link from another Desk (Export, then “Keep a copy up to date instead”). A copy of that list appears here and updates itself about every 10 minutes while you use the Desk: companies added and removed, and tags. Changes made to the copy here are replaced at the next sync.
+      </p>
+      <textarea value={link} onChange={(e) => setLink(e.target.value)} rows={2} placeholder="https://…/api/widget/list#…" className="field-input w-full px-2.5 py-2 text-xs font-mono" aria-label="List link" />
+      {error && <p className="text-bad">{error}</p>}
+    </Modal>
+  );
+}

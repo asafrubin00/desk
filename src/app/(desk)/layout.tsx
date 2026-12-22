@@ -8,6 +8,9 @@ import { BackForward, NavMemory } from '@/components/nav/NavMemory';
 import { AskPanel } from '@/components/ask/AskPanel';
 import { OverlayHost } from '@/components/ui/Overlay';
 import { demoMode, ensureDemoSeed } from '@/lib/server/demo';
+import { DeskSwitch, type OtherDesk } from '@/components/nav/DeskSwitch';
+import { getPrefs } from '@/lib/server/prefs';
+import { canTransferWatchlists } from '@/lib/server/watchlist-transfer';
 
 export default async function DeskLayout({ children }: LayoutProps<'/'>) {
   const user = await currentUser();
@@ -23,6 +26,8 @@ export default async function DeskLayout({ children }: LayoutProps<'/'>) {
     ) : (
       <span className="px-1.5 py-0.5 rounded bg-caution-bg text-caution whitespace-nowrap" title="DEV_AUTH_BYPASS is on; only honoured on localhost in development">dev sign-in</span>
     );
+  // The other-Desk button: never in the demo; otherwise for those allowed to transfer watchlists.
+  const switcher = !demo && canTransferWatchlists(user) ? ((await getPrefs(user.email, 'desk:other'))['desk:other'] as OtherDesk | null | undefined) ?? null : undefined;
   return (
     <>
       <header className="brand-bar no-print border-b border-rule sticky top-0 z-30">
@@ -31,6 +36,7 @@ export default async function DeskLayout({ children }: LayoutProps<'/'>) {
             <Mark className="w-8 h-8" />
             <span className="hidden sm:inline font-serif text-[22px] font-medium tracking-[0.01em] text-ink whitespace-nowrap">Desk</span>
           </Link>
+          {switcher !== undefined && <DeskSwitch initial={switcher} />}
           <BackForward />
           <NavLinks demo={demo} />
           <div className="hidden lg:flex ml-auto items-center gap-3 text-xs text-muted shrink-0">
