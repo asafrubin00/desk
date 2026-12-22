@@ -4,17 +4,18 @@ import 'server-only';
 
 import { audit, q } from './db';
 import { addWatchlistTag, createWatchlist, listWatchlists, setItemTags, setWatchlistMember } from './companies';
+import { demoMode } from './demo';
 import type { User } from './session';
 import { buildExport, mergeNote, type TransferFile, type TransferItem } from '../watchlist-transfer';
 
 /**
  * Who sees Export and Import. WATCHLIST_TRANSFER_EMAILS is a comma-separated list of the
- * signed-in emails allowed; when it isn't set, every signed-in user is. Checked on the server
- * for every request, and the page only draws the buttons for those allowed.
+ * signed-in emails allowed; when it isn't set, nobody is, and the public demo never allows it.
+ * Checked on the server for every request, and the page only draws the buttons for those allowed.
  */
 export function canTransferWatchlists(user: User): boolean {
   const raw = process.env.WATCHLIST_TRANSFER_EMAILS?.trim();
-  if (!raw) return true;
+  if (!raw || demoMode()) return false;
   const allowed = raw.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
   return allowed.includes(user.email.toLowerCase());
 }
