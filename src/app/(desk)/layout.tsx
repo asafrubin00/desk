@@ -39,10 +39,10 @@ export default async function DeskLayout({ children }: LayoutProps<'/'>) {
           {switcher !== undefined && <DeskSwitch initial={switcher} />}
           <BackForward />
           <NavLinks demo={demo} />
-          <div className="hidden lg:flex ml-auto items-center gap-3 text-xs text-muted shrink-0">
+          <div className="hidden xl:flex ml-auto items-center gap-3 text-xs text-muted shrink-0">
             {!demo && <a href="/widget" className="hover:text-ink">Phone widget</a>}
             {!demo && <a href="/security" className="hover:text-ink">Security</a>}
-            {!demo && <span>{user.email}</span>}
+            {!demo && <span className="hidden 2xl:inline">{user.email}</span>}
             {account}
           </div>
           <MobileMenu email={user.email} account={account} demo={demo} />

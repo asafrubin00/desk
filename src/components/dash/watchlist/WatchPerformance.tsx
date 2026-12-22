@@ -109,10 +109,10 @@ export function WatchPerformance({ slug, tickers, byTicker }: { slug: string; ti
             <div className="grid sm:grid-cols-2 gap-x-8 gap-y-1 text-sm">
               {(
                 [
-                  ['Helped most', contrib.slice(0, 3)],
-                  ['Hurt most', contrib.slice(-3).reverse()],
+                  ['Helped most', contrib.filter((c) => (c.ret ?? 0) > 0).slice(0, 3)],
+                  ['Hurt most', contrib.filter((c) => (c.ret ?? 0) < 0).slice(-3).reverse()],
                 ] as const
-              ).map(([label, list]) => (
+              ).filter(([, list]) => list.length).map(([label, list]) => (
                 <div key={label}>
                   <div className="text-xs text-muted mb-1">{label}</div>
                   {list.map((c) => (

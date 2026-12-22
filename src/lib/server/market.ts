@@ -48,7 +48,8 @@ export function cnbcSymbol(inst: Instrument): string {
   if (inst.cnbc) return inst.cnbc;
   const m = inst.yahoo?.match(/^(.+)\.([A-Z]{1,2})$/);
   if (m && CNBC_SUFFIX[m[2]]) return `${m[1]}-${CNBC_SUFFIX[m[2]]}`;
-  return inst.ticker;
+  // CNBC drops Hong Kong's leading zeros: Tencent is 700-HK.
+  return inst.ticker.replace(/^0+(?=\d+-HK$)/, '');
 }
 
 /** Yahoo Finance symbol for a ticker or CNBC symbol: BRK.B -> BRK-B, BA.-GB -> BA.L, GALD-CH -> GALD.SW. */
@@ -75,18 +76,23 @@ const FX_TTL_MS = 6 * 3_600_000;
 
 // ---------- concurrency: a few calls at a time, and one call per key in flight ----------
 const inflight = new Map<string, Promise<unknown>>();
-let active = 0;
-const queue: (() => void)[] = [];
-async function slot<T>(fn: () => Promise<T>): Promise<T> {
-  if (active >= 4) await new Promise<void>((r) => queue.push(r));
-  active++;
-  try {
-    return await fn();
-  } finally {
-    active--;
-    queue.shift()?.();
-  }
+function lane(size: number) {
+  let active = 0;
+  const queue: (() => void)[] = [];
+  return async function run<T>(fn: () => Promise<T>): Promise<T> {
+    if (active >= size) await new Promise<void>((r) => queue.push(r));
+    active++;
+    try {
+      return await fn();
+    } finally {
+      active--;
+      queue.shift()?.();
+    }
+  };
 }
+const slot = lane(4);
+/** Long histories go in their own lane, so a stalled one never holds up a price. */
+const deepSlot = lane(4);
 function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const hit = inflight.get(key) as Promise<T> | undefined;
   if (hit) return hit;
@@ -180,24 +186,29 @@ function num(s: string | null | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-async function fromNasdaq(symbol: string, cls: 'stocks' | 'etf' | 'index', from: string): Promise<PriceSeries> {
-  const to = new Date().toISOString().slice(0, 10);
-  const sym = symbol; // Nasdaq's API takes class shares as "BRK.B"
-  const [hRes, iRes] = await Promise.all([
-    fetchWithRetry(`https://api.nasdaq.com/api/quote/${encodeURIComponent(sym)}/historical?assetclass=${cls}&fromdate=${from}&todate=${to}&limit=9999`, {
-      provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 0, timeoutMs: NASDAQ_TIMEOUT_MS,
-    }),
-    fetchWithRetry(`https://api.nasdaq.com/api/quote/${encodeURIComponent(sym)}/info?assetclass=${cls}`, { provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 0, timeoutMs: NASDAQ_TIMEOUT_MS }),
-  ]);
-  const rows: { date: string; close: string }[] = (await hRes.json().catch(() => null))?.data?.tradesTable?.rows ?? [];
+/** Daily closes from Nasdaq, which goes back ten years. */
+async function nasdaqHistory(symbol: string, cls: 'stocks' | 'etf' | 'index', from: string, to: string): Promise<PricePoint[]> {
+  const res = await fetchWithRetry(`https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/historical?assetclass=${cls}&fromdate=${from}&todate=${to}&limit=9999`, {
+    provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 0, timeoutMs: NASDAQ_TIMEOUT_MS,
+  });
+  const rows: { date: string; close: string }[] = (await res.json().catch(() => null))?.data?.tradesTable?.rows ?? [];
   if (!rows.length) throw new Error('Nasdaq returned no history');
-  const points = rows
+  return rows
     .map((r) => {
       const [m, d, y] = r.date.split('/');
       return { date: `${y}-${m}-${d}`, close: num(r.close) ?? NaN };
     })
-    .filter((p) => Number.isFinite(p.close))
+    .filter((p) => Number.isFinite(p.close) && p.close > 0)
     .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+async function fromNasdaq(symbol: string, cls: 'stocks' | 'etf' | 'index', from: string): Promise<PriceSeries> {
+  const to = new Date().toISOString().slice(0, 10);
+  const sym = symbol; // Nasdaq's API takes class shares as "BRK.B"
+  const [points, iRes] = await Promise.all([
+    nasdaqHistory(sym, cls, from, to),
+    fetchWithRetry(`https://api.nasdaq.com/api/quote/${encodeURIComponent(sym)}/info?assetclass=${cls}`, { provider: 'Nasdaq', headers: NASDAQ_HEADERS, retries: 0, timeoutMs: NASDAQ_TIMEOUT_MS }),
+  ]);
   const info = (await iRes.json().catch(() => null))?.data?.primaryData;
   const last = num(info?.lastSalePrice) ?? points.at(-1)!.close;
   const change = num(info?.netChange);
@@ -248,31 +259,110 @@ function dedupe(points: PricePoint[]): PricePoint[] {
   return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, close]) => ({ date, close }));
 }
 
+// ---------- long histories ----------
+// CNBC answers quickly but only goes back two years. When a page needs more (the Playground back
+// to 2016, a portfolio older than that), the older closes come from Nasdaq or Yahoo and are kept.
+
+const DEEP_RETRY_MS = 10 * 60_000;
+const deepTried = new Map<string, number>();
+
+/** True when the history starts within a week of `from`, or no source goes back further. */
+export function reachesBack(s: PriceSeries, from: string): boolean {
+  if (!s.points.length) return false;
+  return !!s.full || Date.parse(s.points[0].date) - Date.parse(from) <= 7 * 86_400_000;
+}
+
+/**
+ * `s` with the older closes of `older` in front of it. The two are matched on the first day both
+ * have, and the older ones restated by the difference, so a split or a pence/pounds mismatch
+ * between sources doesn't show up as a jump. Null when they never overlap.
+ */
+export function withOlder(s: PriceSeries, older: PricePoint[]): PriceSeries | null {
+  const start = s.points[0]?.date;
+  if (!start || !older.length) return null;
+  if (older[0].date >= start) return s;
+  const ours = new Map(s.points.map((p) => [p.date, p.close]));
+  const meet = older.find((p) => p.date >= start && ours.has(p.date));
+  if (!meet || !(meet.close > 0)) return null;
+  const k = ours.get(meet.date)! / meet.close;
+  return { ...s, points: [...older.filter((p) => p.date < start).map((p) => ({ date: p.date, close: p.close * k })), ...s.points] };
+}
+
+/** A refreshed series, keeping the older closes already saved. */
+function keepOlder(s: PriceSeries, saved: PriceSeries | undefined): PriceSeries {
+  const joined = saved ? withOlder(s, saved.points) : null;
+  return joined ? { ...joined, ...(saved!.full ? { full: true } : {}) } : s;
+}
+
+/** Fetches the closes older than `s` has, saves them, and returns the longer series (or `s` if nobody answers). */
+function deepen(inst: Instrument, from: string, key: string, s: PriceSeries): Promise<PriceSeries> {
+  if (!s.points.length || reachesBack(s, from)) return Promise.resolve(s);
+  return once(`deep:${key}`, async () => {
+    if (Date.now() - (deepTried.get(key) ?? 0) < DEEP_RETRY_MS) return s;
+    deepTried.set(key, Date.now());
+    const to = new Date().toISOString().slice(0, 10);
+    const tries: Promise<PricePoint[]>[] = [];
+    try {
+      const older = await deepSlot(() => {
+        // Nasdaq only answers for the right kind of listing, and not every caller knows which it is.
+        if (inst.nasdaq === 'stocks' || inst.nasdaq === 'etf') for (const cls of ['stocks', 'etf'] as const) tries.push(nasdaqHistory(inst.ticker, cls, from, to));
+        if (inst.yahoo !== '') tries.push(fromYahoo(yahooSymbol(inst.ticker, inst.yahoo), from).then((y) => y.points));
+        return Promise.any(tries);
+      });
+      const joined = withOlder(s, older);
+      if (!joined) return s;
+      const out = { ...joined, full: true };
+      await cacheSet(key, out).catch(() => {});
+      return out;
+    } catch {
+      return s; // nobody answered; tried again later
+    }
+  });
+}
+
+/** Like getSeries, but waits (up to a limit) for up-to-date prices all the way back to `from`. */
+export async function getLongSeries(inst: Instrument, from: string): Promise<PriceSeries> {
+  const key = seriesKey(inst, from);
+  let s = await getSeries(inst, from);
+  if (s.points.length && isOutOfDate(s)) {
+    const had = s;
+    s = await withDeadline(refresh(inst, from, key, had), FIRST_FETCH_DEADLINE_MS, () => had);
+  }
+  const had = s;
+  return withDeadline(deepen(inst, from, key, had), FIRST_FETCH_DEADLINE_MS, () => had);
+}
+
+const seriesKey = (inst: Instrument, from: string) => `mkt:v2:${inst.ticker}:${from}`;
+
+/** One refresh per series at a time, shared by everyone waiting for it. */
+const refresh = (inst: Instrument, from: string, key: string, saved?: PriceSeries) => once(`refresh:${key}`, () => refreshSeries(inst, from, key, saved));
+
 /** Price history from `from` to today plus the latest price. Never throws. */
-export function getSeries(inst: Instrument, from: string): Promise<PriceSeries> {
-  const key = `mkt:v2:${inst.ticker}:${from}`;
+export async function getSeries(inst: Instrument, from: string): Promise<PriceSeries> {
+  const key = seriesKey(inst, from);
+  const s = await readSeries(inst, from, key);
+  if (s.points.length && !reachesBack(s, from)) inBackground(() => deepen(inst, from, key, s));
+  return s;
+}
+
+function readSeries(inst: Instrument, from: string, key: string): Promise<PriceSeries> {
   return once(key, async () => {
     const cached = await cacheGet<PriceSeries>(key, PRICE_TTL_MS).catch(() => null);
     if (cached?.fresh) return cached.value;
     // Old data, however old: show it now and refresh in the background, so pages never wait on a
     // provider. Holdings whose last price is out of date are flagged on the page.
     if (cached) {
-      if (!background.has(key)) {
-        background.add(key);
-        void refreshSeries(inst, from, key).finally(() => background.delete(key));
-      }
+      void refresh(inst, from, key, cached.value);
       return cached.value;
     }
-    return withDeadline(refreshSeries(inst, from, key, cached), FIRST_FETCH_DEADLINE_MS, () => ({
+    return withDeadline(refresh(inst, from, key), FIRST_FETCH_DEADLINE_MS, () => ({
       symbol: inst.ticker, points: [], last: null, lastAt: null, prevClose: null, source: 'none',
       error: 'Price providers are slow to answer; try again in a minute.',
     }));
   });
 }
 
-const background = new Set<string>();
-
-async function refreshSeries(inst: Instrument, from: string, key: string, cached?: { value: PriceSeries; fetchedAt: string } | null): Promise<PriceSeries> {
+async function refreshSeries(inst: Instrument, from: string, key: string, saved?: PriceSeries): Promise<PriceSeries> {
   {
     const errors: string[] = [];
     const tries: (() => Promise<PriceSeries>)[] = [];
@@ -286,14 +376,14 @@ async function refreshSeries(inst: Instrument, from: string, key: string, cached
     if (/-[A-Z]{2}$/.test(inst.ticker)) tries.push(() => fromTradingView(inst.ticker));
     for (const t of tries) {
       try {
-        const s = await slot(t);
+        const s = keepOlder(await slot(t), saved);
         await cacheSet(key, s).catch(() => {});
         return s;
       } catch (e) {
         errors.push((e as Error).message);
       }
     }
-    if (cached) return { ...cached.value, error: `Couldn’t refresh (${errors.join('; ')}); showing data from ${cached.fetchedAt}.` };
+    if (saved) return { ...saved, error: `Couldn’t refresh (${errors.join('; ')}); showing saved prices.` };
     return { symbol: inst.ticker, points: [], last: null, lastAt: null, prevClose: null, source: 'none', error: errors.join('; ') || 'No provider' };
   }
 }

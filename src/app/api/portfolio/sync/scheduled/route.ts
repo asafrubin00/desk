@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { warmHistory } from '@/lib/server/books';
 import { syncT212, t212Configured } from '@/lib/server/t212';
 
 export const maxDuration = 300;
@@ -13,5 +14,6 @@ export async function POST(req: Request) {
   const want = Buffer.from(token);
   if (given.length !== want.length || !timingSafeEqual(given, want)) return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
   const s = await syncT212();
+  await warmHistory().catch(() => {});
   return NextResponse.json(s, { status: s.error ? 502 : 200 });
 }

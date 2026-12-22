@@ -15,7 +15,7 @@ import { COUNTRY_INFO, countryOf } from '../ticker';
 import { audit, cacheGet, cachePrefetch, cacheSet, q } from './db';
 import { ensureDemoSeed } from './demo';
 import { perUsdHistory } from './history';
-import { getAnalysts, getListingQuote, getMany, getSp500, historyFrom, isOutOfDate, staleLines, type AnalystView } from './market';
+import { getAnalysts, getListingQuote, getLongSeries, getMany, getSp500, historyFrom, isOutOfDate, staleLines, type AnalystView } from './market';
 import type { User } from './session';
 import { ACCOUNT, getInstruments, getSnapshot, getSyncState, type AccountSnapshot, type SyncState } from './t212';
 
@@ -337,6 +337,19 @@ export async function bookPrices(entries: LedgerEntry[], meta: Record<string, Ho
     } else prices[t] = conv;
   }
   return { prices, raw, native, problems, from };
+}
+
+/** Fetches any older prices the portfolio's history still lacks, so its pages never have to. Run by the hourly sync. */
+export async function warmHistory(): Promise<void> {
+  const entries = await listEntries();
+  if (!entries.length) return;
+  const from = [historyFrom(), shiftDays(entries[0].date, -10)].sort()[0];
+  const meta = await holdingMeta([...new Set(entries.filter((e) => e.ticker).map((e) => e.ticker!))]);
+  await Promise.all([
+    getLongSeries({ ticker: '^GSPC', yahoo: '^GSPC', nasdaq: null, cnbc: '.SPX' }, from),
+    getLongSeries({ ticker: 'SPY', yahoo: 'SPY', nasdaq: 'etf' }, from),
+    ...Object.entries(meta).map(([ticker, m]) => getLongSeries({ ticker, yahoo: m.yahoo, nasdaq: m.nasdaq ?? null }, from)),
+  ]);
 }
 
 export async function bookDashboard(): Promise<BookDashboard> {

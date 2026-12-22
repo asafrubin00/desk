@@ -18,6 +18,8 @@ import { SyncButton } from '@/components/dash/SyncButton';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Portfolio · Desk' };
 
+const thisYear = (iso: string) => iso.slice(0, 4) === new Date().toISOString().slice(0, 4);
+
 export default async function PortfolioPage() {
   await requireUser();
   const demo = demoMode();
@@ -73,7 +75,7 @@ export default async function PortfolioPage() {
         <Stat label="Today" value={<Move v={s.dayChange}>{m(s.dayChange)}</Move>} sub={<Move v={s.dayChange}>{pctS(s.value - s.dayChange > 0 ? s.dayChange / (s.value - s.dayChange) : null, 2)}</Move>} hint="Change since the previous close" />
         {start ? (
           <Stat
-            label={`Since first trade (${day(start.from)})`}
+            label={`Since first trade (${day(start.from, { year: !thisYear(start.from) })})`}
             value={<Move v={start.portfolio}>{pctS(start.portfolio)}</Move>}
             sub={<span className="text-muted">S&amp;P 500 <Move v={start.sp500}>{pctS(start.sp500)}</Move></span>}
             hint="Time-weighted return, net of costs"
@@ -92,7 +94,7 @@ export default async function PortfolioPage() {
       <div id="portfolio-view" className="grid xl:grid-cols-3 gap-6 scroll-mt-40">
         <Panel title="Benchmark: S&P 500" className="xl:col-span-2">
           {d.chart.length > 1 && d.startDate ? (
-            <PerformanceChart chart={d.chart} startDate={d.startDate} startLabel={`Since ${day(d.startDate)}`} />
+            <PerformanceChart chart={d.chart} startDate={d.startDate} startLabel={`Since ${day(d.startDate, { year: !thisYear(d.startDate) })}`} />
           ) : (
             <p className="text-sm text-muted py-10 text-center">The chart starts after the first trade.</p>
           )}

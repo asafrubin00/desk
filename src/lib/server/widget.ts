@@ -70,7 +70,7 @@ export async function widgetData(origin: string): Promise<WidgetData> {
   const data: WidgetData = {
     asOf: new Date().toISOString(),
     start,
-    startLabel: new Date(`${start}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }),
+    startLabel: new Date(`${start}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(start.slice(0, 4) === new Date().toISOString().slice(0, 4) ? {} : { year: 'numeric' }), timeZone: 'UTC' }),
     lines: [
       line('portfolio', 'Portfolio', '#2f7a6b', path, start),
       line('sp500', 'S&P 500', '#958f80', spPath, start),

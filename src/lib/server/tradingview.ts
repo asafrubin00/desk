@@ -79,7 +79,8 @@ const MINOR: Record<string, string> = { ZAC: 'ZAR', GBX: 'GBP', ILA: 'ILS' };
 export async function tvQuote(ticker: string): Promise<TvQuote | null> {
   const m = ticker.match(/^(.+?)\.?-([A-Z]{2})$/);
   if (!m || !HOME[m[2]]) return null;
-  const sym = `${HOME[m[2]]}:${m[1]}`;
+  // Hong Kong tickers have no leading zeros there (HKEX:700).
+  const sym = `${HOME[m[2]]}:${m[2] === 'HK' ? m[1].replace(/^0+(?=\d)/, '') : m[1]}`;
   const res = await fetchWithRetry('https://scanner.tradingview.com/global/scan', {
     provider: 'TradingView',
     method: 'POST',

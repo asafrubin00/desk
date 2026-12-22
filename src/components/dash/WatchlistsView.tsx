@@ -89,6 +89,7 @@ export function WatchlistsView({
   };
   const router = useRouter();
   const byTicker = useMemo(() => new Map(rows.map((r) => [r.ticker, r])), [rows]);
+  const names = useMemo(() => new Map(rows.filter((r) => r.name !== r.ticker).map((r) => [r.ticker, r.name])), [rows]);
   const [open, setOpen] = useState<string[]>(() => (cameBack() ? recall<string[]>('watchlists:open') ?? [] : []));
   useEffect(() => remember('watchlists:open', open), [open]);
   const [msg, setMsg] = useState<string | null>(null);
@@ -281,7 +282,7 @@ export function WatchlistsView({
                     <span className="flex items-center gap-2 text-xs">
                       <span className={`px-1.5 py-0.5 rounded ${f.lastError ? 'bg-caution-bg text-caution' : 'bg-accent-soft text-accent'}`} title={f.lastError ?? 'Changes made here are replaced at the next sync.'}>
                         Follows {f.host}
-                        {f.lastSyncedAt ? ` · ${new Date(f.lastSyncedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+                        {f.lastSyncedAt ? ` · ${new Date(f.lastSyncedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}` : ''}
                         {f.lastError ? ' · not updating' : ''}
                       </span>
                       <button onClick={() => void followCall('PATCH', w.id)} className="text-link">Sync now</button>
@@ -458,7 +459,7 @@ export function WatchlistsView({
           );
         })}
       </div>
-      {exporting && <ExportDialog list={exporting} onClose={() => setExporting(null)} />}
+      {exporting && <ExportDialog list={exporting} names={names} onClose={() => setExporting(null)} />}
       {following && (
         <FollowDialog
           onClose={() => setFollowing(false)}

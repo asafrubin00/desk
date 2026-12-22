@@ -18,7 +18,6 @@ export interface Series {
 }
 
 const fmtPct = (v: number) => `${v > 0 ? '+' : ''}${(v * 100).toFixed(1).replace('-', '−')}%`;
-const fmtDay = (d: string) => day(d);
 
 export function LineChart({
   series,
@@ -87,6 +86,9 @@ export function LineChart({
     });
     setHover(best);
   };
+  // Over more than a year, a day and month alone could be any of several.
+  const long = Date.parse(dates.at(-1)!) - Date.parse(dates[0]) > 366 * 86_400_000;
+  const fmtDay = (d: string) => day(d, { year: long });
   const hd = hover !== null ? dates[hover] : null;
   const valueAt = (s: Series, d: string) => {
     let v: number | null = null;
