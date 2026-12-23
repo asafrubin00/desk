@@ -102,8 +102,9 @@ export function WidgetSetup({ codes, origin }: { codes: WidgetToken[]; origin: s
           <li>Install <b className="text-ink font-medium">Scriptable</b> from the App Store (free).</li>
           <li>Open this page on your iPhone, tap <b className="text-ink font-medium">Create widget script</b>, then <b className="text-ink font-medium">Copy</b>.</li>
           <li>In Scriptable, tap <b className="text-ink font-medium">+</b>, paste, and name the script (for example &ldquo;Desk&rdquo;). Tap the play button once to check it shows the figures.</li>
-          <li>On the home screen, press and hold, tap <b className="text-ink font-medium">Edit</b> then <b className="text-ink font-medium">Add widget</b>, pick <b className="text-ink font-medium">Scriptable</b> and a size (medium suits it best).</li>
+          <li>On the home screen, press and hold, tap <b className="text-ink font-medium">Edit</b> then <b className="text-ink font-medium">Add widget</b>, pick <b className="text-ink font-medium">Scriptable</b> and a size (medium suits it best; an iPad also has extra large).</li>
           <li>Press and hold the new widget, tap <b className="text-ink font-medium">Edit widget</b>, and choose the script under <b className="text-ink font-medium">Script</b>.</li>
+          <li>On an iPad signed in to the same iCloud account, the script appears in Scriptable by itself: just add the widget there too.</li>
         </ol>
         <div className="mt-4 space-y-3">
           {!script ? (
