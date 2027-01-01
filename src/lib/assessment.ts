@@ -21,6 +21,8 @@ export interface Evidence {
 
 export interface Answer {
   text: string;
+  /** The text holds formatting marks (lib/rich-text). Without this it is shown exactly as typed. */
+  rich?: boolean;
   origin: 'human' | 'ai' | 'ai-accepted';
   evidence?: Evidence[];
   /** AI claims whose quotes could not be found in the source; shown, never merged. */

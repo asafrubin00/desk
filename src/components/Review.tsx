@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { analyse, type CaseName } from '@/lib/calc/analysis';
 import { bookOf, fitAnalysis, gaps, QUESTIONS, statusOf, type Answer, type Draft, type FitContext, type PortfolioSettings } from '@/lib/assessment';
 import { dcfRange } from '@/lib/calc/summary';
+import { RichText } from './RichText';
 import { date, money, pct, perShare } from './format';
 
 interface VersionInfo {
@@ -26,7 +27,7 @@ function Text({ a, required = true }: { a: Answer | undefined; required?: boolea
   return (
     <div>
       {a.origin === 'ai' && <p className="text-[10px] uppercase tracking-wider text-ai font-semibold">AI draft - not yet reviewed by us</p>}
-      <p className={`whitespace-pre-wrap leading-snug ${a.origin === 'ai' ? 'text-ai' : 'text-ink'}`}>{a.text}</p>
+      <RichText text={a.text} rich={a.rich} className={`leading-snug ${a.origin === 'ai' ? 'text-ai' : 'text-ink'}`} />
       {(refs.length > 0 || a.origin === 'ai-accepted') && (
         <p className="mt-0.5 text-[10px] text-muted">
           {a.origin === 'ai-accepted' && 'Drafted by AI from the filing; reviewed and accepted. '}

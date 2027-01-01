@@ -104,6 +104,31 @@ body {
   border: 1px dashed var(--ai-rule);
   border-radius: 4px;
 }
+/* Formatted answers, while writing and in the review */
+.rich { outline: none; overflow-wrap: anywhere; white-space: pre-wrap; }
+.rich h3, .rich h4, .rich h5, .rich h1, .rich h2 { font-weight: 600; line-height: 1.35; margin: 0.5em 0 0.15em; }
+.rich h1, .rich h3 { font-size: 1.15em; }
+.rich > :first-child { margin-top: 0; }
+.rich ul, .rich ol { padding-left: 1.4em; }
+.rich ul { list-style: disc; }
+.rich ol { list-style: decimal; }
+.rich a { color: var(--link); text-decoration: underline; }
+.rich blockquote { border-left: 2px solid var(--rule-strong); padding-left: 0.8em; color: var(--ink-2); }
+.rich ul[data-type='taskList'] { list-style: none; padding-left: 0; }
+.rich ul[data-type='taskList'] li { display: flex; gap: 0.5em; }
+.rich ul[data-type='taskList'] li > div { flex: 1; min-width: 0; }
+.rich ul[data-type='taskList'] input { accent-color: var(--accent); }
+.rich li[data-checked='true'] > div > p { color: var(--muted); text-decoration: line-through; }
+.rich p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; color: var(--muted); pointer-events: none; }
+.rich-field:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
+.rich-body { padding: 8px 12px; font-size: 15px; line-height: 1.625; color: var(--ink); cursor: text; }
+.rich-tools { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 6px; border-top: 1px solid var(--rule); border-radius: 0 0 4px 4px; background: var(--input-bg); }
+.rich-tools button { min-width: 30px; height: 28px; padding: 0 7px; border-radius: 4px; font-size: 13px; color: var(--ink-2); }
+.rich-tools button:hover, .rich-tools button[aria-pressed='true'] { background: var(--rule-strong); color: var(--ink); }
+.rich-tools button:disabled { opacity: 0.35; }
+.rich-tools span { width: 1px; height: 16px; margin: 0 4px; background: var(--rule-strong); }
+.rich-tools input { flex: 1; min-width: 0; height: 28px; padding: 0 6px; background: none; color: var(--ink); outline: none; }
+@media (pointer: coarse) { .rich-body, .rich-tools input { font-size: 16px; } .rich-tools button { min-width: 38px; height: 38px; } }
 a.src { color: var(--link); text-decoration: none; }
 a.src:hover { text-decoration: underline; }
 
