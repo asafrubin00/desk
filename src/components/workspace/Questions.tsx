@@ -1,31 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { QUESTIONS, isAnswered, type Answer, type FieldDef, type QuestionDef } from '@/lib/assessment';
 import { useWs } from './context';
+import { RichEditor } from '../RichEditor';
 import { cx, SectionTitle } from '../ui';
 import { date } from '../format';
-
-function AutoTextarea({ value, onChange, rows = 3, placeholder, ariaLabel }: { value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; ariaLabel: string }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight + 2}px`;
-  }, [value]);
-  return (
-    <textarea
-      ref={ref}
-      aria-label={ariaLabel}
-      className="field-input w-full px-3 py-2 text-[15px] leading-relaxed text-ink resize-none"
-      rows={rows}
-      value={value}
-      placeholder={placeholder}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  );
-}
 
 function EvidenceList({ evidence }: { evidence: NonNullable<Answer['evidence']> }) {
   if (!evidence.length) return null;
@@ -100,16 +80,17 @@ export function AnswerField({ def }: { def: FieldDef }) {
         </div>
       ) : (
         <>
-          <AutoTextarea
+          <RichEditor
             ariaLabel={def.label}
             value={a?.text ?? ''}
+            rich={a?.rich}
             rows={def.rows}
             placeholder={empty ? 'Not answered.' : undefined}
             onChange={(text) => {
               if (!text.trim() && !a?.evidence?.length) return setAnswer(def.id, null);
               // Rewriting an AI draft makes it ours; the evidence stays attached so its
               // sources remain checkable.
-              setAnswer(def.id, { ...(a ?? {}), text, origin: a?.origin === 'ai-accepted' ? 'ai-accepted' : 'human' });
+              setAnswer(def.id, { ...(a ?? {}), text, rich: true, origin: a?.origin === 'ai-accepted' ? 'ai-accepted' : 'human' });
               setEditingAi(false);
             }}
           />
